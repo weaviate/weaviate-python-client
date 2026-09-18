@@ -12,7 +12,7 @@ import pytest
 from pytest_httpserver import HTTPServer
 
 import weaviate
-from mock_tests.conftest import MOCK_IP, MOCK_PORT, MOCK_PORT_GRPC
+from mock_tests.conftest import MOCK_IP, MOCK_PORT, MOCK_PORT_GRPC, MOCK_SERVER_CONNECTION_PARAMS
 from weaviate.classes.config import VectorFilterStrategy
 from weaviate.classes.query import HybridVector, NearMediaType, VectorIndexParams
 from weaviate.collections.classes.grpc import VectorIndexParamsReturn
@@ -32,26 +32,35 @@ class _SearchRequestCapture(weaviate_pb2_grpc.WeaviateServicer):
 
 
 @pytest.fixture(scope="function")
-def weaviate_client_1_42(
-    ready_mock: HTTPServer, start_grpc_server: grpc.Server
-) -> Generator[weaviate.WeaviateClient, None, None]:
-    # Same as conftest's weaviate_client, but the shared mock reports 1.36 and the option is gated on 1.42.
+def mock_server_1_42(ready_mock: HTTPServer) -> None:
     ready_mock.expect_request("/v1/meta").respond_with_json({"version": "1.42.0"})
     ready_mock.expect_request("/v1/nodes").respond_with_json(
         {"nodes": [{"gitHash": "ABC", "status": "HEALTHY"}]}
     )
+
+
+@pytest.fixture(scope="function")
+def weaviate_client_1_42(
+    mock_server_1_42: None, start_grpc_server: grpc.Server
+) -> Generator[weaviate.WeaviateClient, None, None]:
     client = weaviate.connect_to_local(port=MOCK_PORT, host=MOCK_IP, grpc_port=MOCK_PORT_GRPC)
     yield client
     client.close()
 
 
 @pytest.fixture(scope="function")
-def capture_collection(
-    weaviate_client_1_42: weaviate.WeaviateClient, start_grpc_server: grpc.Server
-) -> Tuple[weaviate.collections.Collection, _SearchRequestCapture]:
+def search_request_capture(start_grpc_server: grpc.Server) -> _SearchRequestCapture:
     service = _SearchRequestCapture()
     weaviate_pb2_grpc.add_WeaviateServicer_to_server(service, start_grpc_server)
-    return weaviate_client_1_42.collections.use("VectorIndexParamsCollection"), service
+    return service
+
+
+@pytest.fixture(scope="function")
+def capture_collection(
+    weaviate_client_1_42: weaviate.WeaviateClient, search_request_capture: _SearchRequestCapture
+) -> Tuple[weaviate.collections.Collection, _SearchRequestCapture]:
+    collection = weaviate_client_1_42.collections.use("VectorIndexParamsCollection")
+    return collection, search_request_capture
 
 
 def test_query_near_vector_sends_ef(
@@ -169,6 +178,36 @@ def test_generate_hybrid_mapping_sends_per_target_entries(
 _UUID = "00000000-0000-0000-0000-000000000001"
 _PROMPT = "Say hi to {name}"
 
+
+@pytest.mark.asyncio
+async def test_async_query_near_text_on_collection_used_before_connect(
+    mock_server_1_42: None, search_request_capture: _SearchRequestCapture
+) -> None:
+    client = weaviate.use_async_with_local(
+        port=MOCK_PORT, host=MOCK_IP, grpc_port=MOCK_PORT_GRPC, skip_init_checks=True
+    )
+    collection = client.collections.use("VectorIndexParamsCollection")
+    async with client:
+        await collection.query.near_text("cats", vector_index_params=VectorIndexParams.hnsw(ef=64))
+
+    (req,) = search_request_capture.requests
+    assert req.vector_index_params.ef == 64
+
+
+def test_sync_generate_near_text_on_collection_used_before_connect(
+    mock_server_1_42: None, search_request_capture: _SearchRequestCapture
+) -> None:
+    client = weaviate.WeaviateClient(MOCK_SERVER_CONNECTION_PARAMS, skip_init_checks=True)
+    collection = client.collections.use("VectorIndexParamsCollection")
+    with client:
+        collection.generate.near_text(
+            "cats", single_prompt=_PROMPT, vector_index_params=VectorIndexParams.hnsw(ef=64)
+        )
+
+    (req,) = search_request_capture.requests
+    assert req.vector_index_params.ef == 64
+
+
 # Every public entry point that accepts the option, so a dropped kwarg in one executor forward
 # cannot pass unnoticed.
 _ENTRY_POINTS: dict[
@@ -222,17 +261,15 @@ def test_every_entry_point_forwards_the_option(
 
 
 def test_old_server_rejected_before_any_request(
-    weaviate_client: weaviate.WeaviateClient, start_grpc_server: grpc.Server
+    weaviate_client: weaviate.WeaviateClient, search_request_capture: _SearchRequestCapture
 ) -> None:
     # conftest's weaviate_client talks to a mock reporting Weaviate 1.36.
-    service = _SearchRequestCapture()
-    weaviate_pb2_grpc.add_WeaviateServicer_to_server(service, start_grpc_server)
     collection = weaviate_client.collections.use("VectorIndexParamsCollection")
 
     with pytest.raises(WeaviateUnsupportedFeatureError):
         collection.query.near_vector([1.0, 0.0], vector_index_params=VectorIndexParams.hnsw(ef=128))
-    assert service.requests == []
+    assert search_request_capture.requests == []
 
     # Without the option the same client still searches.
     collection.query.near_vector([1.0, 0.0])
-    assert len(service.requests) == 1
+    assert len(search_request_capture.requests) == 1
