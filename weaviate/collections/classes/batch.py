@@ -292,9 +292,7 @@ class BatchReferenceReturn:
 
     def __add__(self, other: "BatchReferenceReturn") -> "BatchReferenceReturn":
         self.elapsed_seconds += other.elapsed_seconds
-        prev_max = max(self.errors.keys()) if len(self.errors) > 0 else -1
-        for key, value in other.errors.items():
-            self.errors[prev_max + key + 1] = value
+        self.errors.update(other.errors)
         self.has_errors = self.has_errors or other.has_errors
         return self
 
