@@ -91,7 +91,7 @@ def test_oidc_session_follows_connection_config(
 ) -> None:
     """Test that the OIDC session, which is the REST client, follows the connection's config.
 
-    httpx defaults trust_env to True, AdditionalConfig to False.
+    httpx2 defaults trust_env to True, AdditionalConfig to False.
     """
     weaviate_auth_mock.expect_request("/auth").respond_with_json(
         {"access_token": ACCESS_TOKEN, "expires_in": 500}

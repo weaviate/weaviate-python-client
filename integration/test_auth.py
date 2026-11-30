@@ -170,7 +170,7 @@ def _get_access_token(url: str, user: str, pw: str) -> Dict[str, str]:
 
 def test_authentication_with_mock_oidc_bearer_token(monkeypatch: pytest.MonkeyPatch) -> None:
     assert is_auth_enabled(f"localhost:{WCS_PORT}")
-    response = httpx.get("http://127.0.0.1:48003/tokens", params={"subject": "admin-user"})
+    response = httpx2.get("http://127.0.0.1:48003/tokens", params={"subject": "admin-user"})
     response.raise_for_status()
     tokens = response.json()
 
