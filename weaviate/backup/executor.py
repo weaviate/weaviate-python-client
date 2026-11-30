@@ -82,7 +82,8 @@ class _BackupExecutor(Generic[ConnectionType]):
         Raises:
             requests.ConnectionError: If the network connection to weaviate fails.
             weaviate.exceptions.UnexpectedStatusCodeError: If weaviate reports a none OK status.
-            TypeError: One of the arguments has the wrong type, including a non-string collection selector.
+            TypeError: An argument has the wrong type (including a non-string collection selector),
+                or both `include_collections` and `exclude_collections` are nonempty.
             ValueError: A collection selector has an empty component or more than one colon.
         """
         (
@@ -294,7 +295,8 @@ class _BackupExecutor(Generic[ConnectionType]):
         Raises:
             requests.ConnectionError: If the network connection to weaviate fails.
             weaviate.exceptions.UnexpectedStatusCodeError: If weaviate reports a none OK status.
-            TypeError: A collection selector is not a string.
+            TypeError: An argument has the wrong type (including a non-string collection selector),
+                or both `include_collections` and `exclude_collections` are nonempty.
             ValueError: A collection selector has an empty component or more than one colon.
         """
         (

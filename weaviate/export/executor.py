@@ -74,7 +74,8 @@ class _ExportExecutor(Generic[ConnectionType]):
         """Create an export of all/per collection Weaviate objects.
 
         For both include and exclude lists, `namespace:collection` preserves the namespace
-        and capitalizes the first letter of the collection name.
+        and capitalizes the first letter of the collection name. Export matches exact names;
+        it does not expand wildcard patterns such as `namespace:*`.
 
         Args:
             export_id: The identifier name of the export.

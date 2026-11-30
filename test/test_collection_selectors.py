@@ -21,6 +21,7 @@ def test_collection_selector_payload(operation: str, field: str) -> None:
     )
     selectors = ["ns1:Articles", "ns2:newsFeed", "bookReviews"]
     expected = ["ns1:Articles", "ns2:NewsFeed", "BookReviews"]
+    # Backup and restore expand wildcard patterns; export matches exact collection names.
     if operation != "export":
         selectors.extend(["ns1:*", "*:news?", "*"])
         expected.extend(["ns1:*", "*:News?", "*"])
