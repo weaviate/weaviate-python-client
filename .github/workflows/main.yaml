@@ -114,6 +114,10 @@ jobs:
     timeout-minutes: 15
     # The interpreter comes from the pyodide pin in ci/pyodide-e2e/package.json.
     steps:
+      - name: Reserve the Weaviate test ports
+        # Outgoing connections take local ports from 32768-60999, so one could
+        # hold a gRPC port that Weaviate binds later in this job.
+        run: sudo sysctl -w net.ipv4.ip_local_reserved_ports=50050-50200
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6
         with:
           fetch-depth: 0
@@ -198,6 +202,10 @@ jobs:
         version: ["3.11", "3.12", "3.13", "3.14", "3.15"]
         optional_dependencies: [false]
     steps:
+      - name: Reserve the Weaviate test ports
+        # Outgoing connections take local ports from 32768-60999, so one could
+        # hold a gRPC port that Weaviate binds later in this job.
+        run: sudo sysctl -w net.ipv4.ip_local_reserved_ports=50050-50200
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6
         with:
           fetch-depth: 0
@@ -240,6 +248,10 @@ jobs:
         ]
         optional_dependencies: [false]
     steps:
+      - name: Reserve the Weaviate test ports
+        # Outgoing connections take local ports from 32768-60999, so one could
+        # hold a gRPC port that Weaviate binds later in this job.
+        run: sudo sysctl -w net.ipv4.ip_local_reserved_ports=50050-50200
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6
         with:
           fetch-depth: 0
@@ -299,6 +311,10 @@ jobs:
         ]
         optional_dependencies: [false]
     steps:
+      - name: Reserve the Weaviate test ports
+        # Outgoing connections take local ports from 32768-60999, so one could
+        # hold a gRPC port that Weaviate binds later in this job.
+        run: sudo sysctl -w net.ipv4.ip_local_reserved_ports=50050-50200
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6
       - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
         with:
@@ -410,6 +426,10 @@ jobs:
           $WEAVIATE_141
         ]
     steps:
+      - name: Reserve the Weaviate test ports
+        # Outgoing connections take local ports from 32768-60999, so one could
+        # hold a gRPC port that Weaviate binds later in this job.
+        run: sudo sysctl -w net.ipv4.ip_local_reserved_ports=50050-50200
       - name: Checkout
         uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6
         with:
