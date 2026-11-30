@@ -1,4 +1,5 @@
 import datetime
+import re
 import time
 from typing import Any, Callable, Dict, Generator, List, Optional, Union
 
@@ -2787,32 +2788,38 @@ def test_collection_tokenizer_user_dict_update(collection_factory: CollectionFac
 
 
 @pytest.mark.parametrize(
-    "user_dicts",
+    "user_dicts,error",
     [
         pytest.param(
             [
                 Configure.tokenizer_user_dict(Tokenization.KAGOME_JA, {"a": "a"}),
                 Configure.tokenizer_user_dict(Tokenization.KAGOME_JA, {"b": "b"}),
             ],
+            "found duplicate tokenizer 'kagome_ja' in tokenizer user dict config",
             id="duplicate-tokenizer",
         ),
         pytest.param(
             [Configure.tokenizer_user_dict(Tokenization.WORD, {"a": "a"})],
+            "tokenizer 'word' in tokenizer user dict config is not supported",
             id="non-kagome-tokenizer",
         ),
         pytest.param(
             [Configure.tokenizer_user_dict(Tokenization.KAGOME_JA, {" ": "a"})],
+            "source cannot be empty or whitespace",
             id="blank-source",
         ),
     ],
 )
 def test_collection_tokenizer_user_dict_rejected_by_server(
-    collection_factory: CollectionFactory, user_dicts: List[TokenizerUserDictConfigCreate]
+    collection_factory: CollectionFactory,
+    user_dicts: List[TokenizerUserDictConfigCreate],
+    error: str,
 ) -> None:
     """The client passes invalid dictionaries through; the server validates them."""
     _skip_if_tokenizer_user_dict_unsupported(collection_factory)
 
-    with pytest.raises(UnexpectedStatusCodeError):
+    # Match the message, not just the status code: any invalid schema is a 422.
+    with pytest.raises(UnexpectedStatusCodeError, match=re.escape(error)):
         collection_factory(
             vectorizer_config=Configure.Vectorizer.none(),
             inverted_index_config=Configure.inverted_index(tokenizer_user_dict=user_dicts),
