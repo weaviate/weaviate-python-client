@@ -1,3 +1,4 @@
+import threading
 from typing import AsyncGenerator, Generator, List
 
 import grpc
@@ -160,3 +161,34 @@ def test_ssb_stream_reports_has_errors(
             batch.add_object({"name": f"Object {i}"})
     assert len(failed_object_stream.batch.failed_objects) == 2
     assert failed_object_stream.batch.results.objs.has_errors
+
+
+@pytest.mark.parametrize(
+    "insert_timeout",
+    [float("inf"), threading.TIMEOUT_MAX, pytest.param(10**400, id="large-int"), 90.0],
+)
+def test_ssb_stream_closes_with_large_insert_timeout(
+    weaviate_mock: HTTPServer, start_grpc_server: grpc.Server, insert_timeout: int | float
+) -> None:
+    weaviate_mock.expect_request(f"/v1/schema/{mock_class['class']}").respond_with_json(mock_class)
+    weaviate_pb2_grpc.add_WeaviateServicer_to_server(
+        MockFailedObjectWeaviateService(), start_grpc_server
+    )
+    client = weaviate.connect_to_local(
+        port=MOCK_PORT,
+        host=MOCK_IP,
+        grpc_port=MOCK_PORT_GRPC,
+        additional_config=weaviate.classes.init.AdditionalConfig(
+            timeout=weaviate.classes.init.Timeout(insert=insert_timeout)
+        ),
+    )
+    try:
+        collection = client.collections.use(mock_class["class"])
+        with collection.batch.stream() as batch:
+            batch.add_object({"name": "Rejected object"})
+            batch.add_object({"name": "Accepted object"})
+        assert len(collection.batch.results.objs.errors) == 1
+        assert len(collection.batch.results.objs.uuids) == 1
+        assert len(collection.batch.failed_objects) == 1
+    finally:
+        client.close()
