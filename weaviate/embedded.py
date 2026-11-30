@@ -23,11 +23,12 @@ import validators
 from weaviate import exceptions
 from weaviate.exceptions import WeaviateStartUpError
 from weaviate.logger import logger
-from weaviate.util import _decode_json_response_dict
 
 DEFAULT_BINARY_PATH = str(Path.home() / ".cache/weaviate-embedded/")
 DEFAULT_PERSISTENCE_DATA_PATH = str(Path.home() / ".local/share/weaviate")
 GITHUB_RELEASE_DOWNLOAD_URL = "https://github.com/weaviate/weaviate/releases/download/"
+# Redirects to /releases/tag/<tag>. Unlike the REST API, it has no 60 requests/hour limit per IP.
+GITHUB_LATEST_RELEASE_URL = "https://github.com/weaviate/weaviate/releases/latest"
 
 DEFAULT_PORT = 8079
 DEFAULT_GRPC_PORT = 50060
@@ -125,10 +126,13 @@ class _EmbeddedBase:
             self._parsed_weaviate_version = version_tag
             self._set_download_url_from_version_tag(version_tag)
         elif self.options.version == "latest":
-            response = httpx.get("https://api.github.com/repos/weaviate/weaviate/releases/latest")
-            latest = _decode_json_response_dict(response, "get tag of latest weaviate release")
-            assert latest is not None
-            version_tag = latest["tag_name"]
+            response = httpx.head(GITHUB_LATEST_RELEASE_URL)
+            location = response.headers.get("location", "")
+            if response.status_code != 302 or "/releases/tag/" not in location:
+                raise exceptions.UnexpectedStatusCodeError(
+                    "get tag of latest weaviate release", response
+                )
+            version_tag = location.rsplit("/", 1)[-1]
             self._parsed_weaviate_version = version_tag
             self._set_download_url_from_version_tag(version_tag)
         else:

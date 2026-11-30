@@ -34,7 +34,6 @@ from weaviate.collections.classes.grpc import (
     Rerank,
     TargetVectorJoinType,
     VectorIndexParamsType,
-    _VectorIndexParams,
     _Boost,
     _BoostCurve,
     _BoostModifier,
@@ -42,6 +41,7 @@ from weaviate.collections.classes.grpc import (
     _QueryReference,
     _QueryReferenceMultiTarget,
     _Sorting,
+    _VectorIndexParams,
 )
 from weaviate.collections.classes.internal import (
     _Generative,
