@@ -3,6 +3,9 @@ from typing import Any, Dict, Optional
 import pytest
 
 from weaviate.collections.classes.config import (
+    Tokenization,
+    TokenizerUserDictConfig,
+    TokenizerUserDictReplacement,
     VectorIndexType,
     _MultiVectorConfig,
     _MuveraConfig,
@@ -507,3 +510,51 @@ def test_collection_config_stopword_presets_absent() -> None:
     schema = _full_schema("TestNoStopwordPresets")
     full = _collection_config_from_json(schema)
     assert full.inverted_index_config.stopword_presets is None
+
+
+_TOKENIZER_USER_DICT_WIRE = [
+    {
+        "tokenizer": "kagome_ja",
+        "replacements": [
+            {"source": "Weaviate", "target": "We Aviate"},
+            {"source": "東京スカイツリー", "target": "東京 スカイツリー"},
+        ],
+    },
+    {"tokenizer": "kagome_kr", "replacements": [{"source": "위비에이트", "target": "위비 에이트"}]},
+]
+
+
+def test_collection_config_parses_tokenizer_user_dict() -> None:
+    """The inverted index config exposes tokenizerUserDict when present in the schema."""
+    schema = _full_schema("TestTokenizerUserDict", tokenizerUserDict=_TOKENIZER_USER_DICT_WIRE)
+    full = _collection_config_from_json(schema)
+    assert full.inverted_index_config.tokenizer_user_dict == [
+        TokenizerUserDictConfig(
+            tokenizer=Tokenization.KAGOME_JA,
+            replacements=[
+                TokenizerUserDictReplacement(source="Weaviate", target="We Aviate"),
+                TokenizerUserDictReplacement(source="東京スカイツリー", target="東京 スカイツリー"),
+            ],
+        ),
+        TokenizerUserDictConfig(
+            tokenizer=Tokenization.KAGOME_KR,
+            replacements=[TokenizerUserDictReplacement(source="위비에이트", target="위비 에이트")],
+        ),
+    ]
+
+
+@pytest.mark.parametrize("value", [None, []])
+def test_collection_config_tokenizer_user_dict_absent(value: Optional[list]) -> None:
+    """If the server omits tokenizerUserDict (or sends it empty), the parsed value is None."""
+    overrides = {} if value is None else {"tokenizerUserDict": value}
+    full = _collection_config_from_json(_full_schema("TestNoTokenizerUserDict", **overrides))
+    assert full.inverted_index_config.tokenizer_user_dict is None
+
+
+def test_collection_config_tokenizer_user_dict_to_dict_round_trips() -> None:
+    """to_dict() emits the wire shape, so the config can be fed back to create_from_dict()."""
+    schema = _full_schema(
+        "TestTokenizerUserDictToDict", tokenizerUserDict=_TOKENIZER_USER_DICT_WIRE
+    )
+    full = _collection_config_from_json(schema)
+    assert full.to_dict()["invertedIndexConfig"]["tokenizerUserDict"] == _TOKENIZER_USER_DICT_WIRE
