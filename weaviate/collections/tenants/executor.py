@@ -239,7 +239,7 @@ class _TenantsExecutor(Generic[ConnectionType]):
             ]
 
     def get(self) -> executor.Result[Dict[str, TenantOutputType]]:
-        """Return all tenants currently associated with this collection in Weaviate.
+        """Return all tenants in this collection that the caller has permission to read.
 
         The collection must have been created with multi-tenancy enabled.
 
@@ -252,14 +252,15 @@ class _TenantsExecutor(Generic[ConnectionType]):
     def get_by_names(
         self, tenants: Sequence[TenantInputType]
     ) -> executor.Result[Dict[str, TenantOutputType]]:
-        """Return named tenants currently associated with this collection in Weaviate.
+        """Return the requested tenants that the caller has permission to read.
 
-        If the tenant does not exist, it will not be included in the response.
-        If no names are provided, all tenants will be returned.
+        A missing key can mean that the tenant does not exist or that the caller lacks
+        permission to read it. Use `get_by_name()` to handle a permission denial separately.
+        To list all visible tenants, use `get()` instead of passing an empty sequence.
         The collection must have been created with multi-tenancy enabled.
 
         Args:
-            tenants: Sequence of tenant names of wvc.tenants.Tenant objects to retrieve. To retrieve all tenants, use the `get` method.
+            tenants: One or more tenant names or `Tenant` objects to retrieve.
 
         Raises:
             weaviate.exceptions.WeaviateConnectionError: If the network connection to Weaviate fails.
@@ -278,7 +279,8 @@ class _TenantsExecutor(Generic[ConnectionType]):
     def get_by_name(self, tenant: TenantInputType) -> executor.Result[Optional[TenantOutputType]]:
         """Return a specific tenant associated with this collection in Weaviate.
 
-        If the tenant does not exist, `None` will be returned.
+        Returns `None` if Weaviate responds with HTTP 404. A permission denial does not
+        indicate whether the tenant exists.
 
         The collection must have been created with multi-tenancy enabled.
 
@@ -286,6 +288,7 @@ class _TenantsExecutor(Generic[ConnectionType]):
             tenant: The tenant to retrieve.
 
         Raises:
+            weaviate.exceptions.InsufficientPermissionsError: If Weaviate denies access (HTTP 403).
             weaviate.exceptions.WeaviateConnectionError: If the network connection to Weaviate fails.
             weaviate.exceptions.UnexpectedStatusCodeError: If Weaviate reports a non-OK status.
         """
