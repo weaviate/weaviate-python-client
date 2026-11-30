@@ -40,6 +40,8 @@ from weaviate.collections.classes.config import (
     _SQConfig,
     _StopwordsConfig,
     _TextAnalyzerConfig,
+    _TokenizerUserDictConfig,
+    _TokenizerUserDictReplacement,
     _VectorIndexConfigDynamic,
     _VectorIndexConfigFlat,
     _VectorIndexConfigHFresh,
@@ -52,6 +54,25 @@ from weaviate.exceptions import SchemaValidationError
 
 def _is_primitive(d_type: str) -> bool:
     return d_type[0][0].lower() == d_type[0][0]
+
+
+def __get_tokenizer_user_dict(
+    inverted_index_config: Dict[str, Any],
+) -> Optional[List[_TokenizerUserDictConfig]]:
+    # The server omits the field when no dictionary is set (omitempty).
+    user_dicts = inverted_index_config.get("tokenizerUserDict")
+    if not user_dicts:
+        return None
+    return [
+        _TokenizerUserDictConfig(
+            tokenizer=Tokenization(user_dict["tokenizer"]),
+            replacements=[
+                _TokenizerUserDictReplacement(source=r["source"], target=r["target"])
+                for r in user_dict.get("replacements") or []
+            ],
+        )
+        for user_dict in user_dicts
+    ]
 
 
 def __get_rerank_config(schema: Dict[str, Any]) -> Optional[_RerankerConfig]:
@@ -391,6 +412,7 @@ def _collection_config_from_json(schema: Dict[str, Any]) -> _CollectionConfig:
                 removals=schema["invertedIndexConfig"]["stopwords"]["removals"],
             ),
             stopword_presets=schema["invertedIndexConfig"].get("stopwordPresets"),
+            tokenizer_user_dict=__get_tokenizer_user_dict(schema["invertedIndexConfig"]),
         ),
         multi_tenancy_config=_MultiTenancyConfig(
             enabled=schema.get("multiTenancyConfig", {}).get("enabled", False),
