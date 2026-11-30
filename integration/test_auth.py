@@ -5,7 +5,7 @@ import warnings
 from typing import Callable, Dict, Optional
 
 import grpc
-import httpx
+import httpx2
 import pytest
 from _pytest.fixtures import SubRequest
 
@@ -25,7 +25,7 @@ WCS_PORT_GRPC = 50056
 
 
 def is_auth_enabled(url: str) -> bool:
-    response = httpx.get("http://" + url + "/v1/.well-known/openid-configuration")
+    response = httpx2.get("http://" + url + "/v1/.well-known/openid-configuration")
     return response.status_code == 200
 
 
@@ -129,12 +129,12 @@ def test_client_with_authentication_with_anon_weaviate() -> None:
         assert any(str(warn.message).startswith("Auth001") for warn in recwarn.list)
 
 
-def _request_with_backoff(send: Callable[[], httpx.Response]) -> httpx.Response:
+def _request_with_backoff(send: Callable[[], httpx2.Response]) -> httpx2.Response:
     """Send an httpx request, retrying with backoff for errors, or 429."""
     for delay in (2, 4, 8):
         try:
             response = send()
-        except httpx.TransportError:
+        except httpx2.TransportError:
             time.sleep(delay)
             continue
         if response.status_code != 429:
@@ -144,14 +144,14 @@ def _request_with_backoff(send: Callable[[], httpx.Response]) -> httpx.Response:
 
 
 def _get_access_token(url: str, user: str, pw: str) -> Dict[str, str]:
-    weaviate_open_id_config = httpx.get("http://" + url + "/v1/.well-known/openid-configuration")
+    weaviate_open_id_config = httpx2.get("http://" + url + "/v1/.well-known/openid-configuration")
     response_json = weaviate_open_id_config.json()
     client_id = response_json["clientId"]
     href = response_json["href"]
 
     # Get the token issuer's OIDC configuration
     # Try with backoff; may fail due to rate limit errors in CICD pipeline
-    response_auth = _request_with_backoff(lambda: httpx.get(href))
+    response_auth = _request_with_backoff(lambda: httpx2.get(href))
 
     # Construct the POST request to send to 'token_endpoint'
     auth_body = {
@@ -162,7 +162,7 @@ def _get_access_token(url: str, user: str, pw: str) -> Dict[str, str]:
         "scope": "openid offline_access",
     }
     token_endpoint = response_auth.json()["token_endpoint"]
-    response_post = _request_with_backoff(lambda: httpx.post(url=token_endpoint, data=auth_body))
+    response_post = _request_with_backoff(lambda: httpx2.post(url=token_endpoint, data=auth_body))
     resp_typed = util._decode_json_response_dict(response_post, "test")
     assert resp_typed is not None
     return resp_typed
@@ -170,7 +170,7 @@ def _get_access_token(url: str, user: str, pw: str) -> Dict[str, str]:
 
 def test_authentication_with_mock_oidc_bearer_token(monkeypatch: pytest.MonkeyPatch) -> None:
     assert is_auth_enabled(f"localhost:{WCS_PORT}")
-    response = httpx.get("http://127.0.0.1:48003/tokens", params={"subject": "admin-user"})
+    response = httpx2.get("http://127.0.0.1:48003/tokens", params={"subject": "admin-user"})
     response.raise_for_status()
     tokens = response.json()
 
