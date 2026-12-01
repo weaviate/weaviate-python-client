@@ -176,7 +176,8 @@ class _FetchObjectsByIDsQueryExecutor(
                 ),
             )
 
-        if not ids:
+        id_filters = [Filter.by_id().equal(uuid) for uuid in ids] if ids is not None else []
+        if not id_filters:
             if isinstance(self._connection, ConnectionAsync):
 
                 async def _execute() -> QueryReturnType[
@@ -191,7 +192,7 @@ class _FetchObjectsByIDsQueryExecutor(
             limit=limit,
             offset=offset,
             after=after,
-            filters=Filter.any_of([Filter.by_id().equal(uuid) for uuid in ids]),
+            filters=Filter.any_of(id_filters),
             sort=sort,
             return_metadata=self._parse_return_metadata(return_metadata, include_vector),
             return_properties=self._parse_return_properties(return_properties),
