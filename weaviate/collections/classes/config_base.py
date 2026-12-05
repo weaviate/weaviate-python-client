@@ -29,7 +29,14 @@ class _ConfigUpdateModel(BaseModel):
                 continue
             if isinstance(val, Enum):
                 schema[cls_field] = str(val.value)
-            elif isinstance(val, (int, float, bool, str, list, dict)):
+            elif isinstance(val, list):
+                # Lists replace the existing value wholesale; nested models must be serialized
+                # here since the schema dict is sent to the server as-is.
+                schema[cls_field] = [
+                    item._to_dict() if isinstance(item, _ConfigCreateModel) else item
+                    for item in val
+                ]
+            elif isinstance(val, (int, float, bool, str, dict)):
                 schema[cls_field] = val
             elif isinstance(val, _QuantizerConfigUpdate):
                 quantizers = ["pq", "bq", "sq"]
@@ -67,6 +74,9 @@ class _ConfigBase:
                 out[key] = {
                     k: v.to_dict() if isinstance(v, _ConfigBase) else v for k, v in v.items()
                 }
+                continue
+            if isinstance(v, list):
+                out[key] = [item.to_dict() if isinstance(item, _ConfigBase) else item for item in v]
                 continue
             out[key] = v.to_dict() if isinstance(v, _ConfigBase) else v
         return out
