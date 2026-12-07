@@ -42,13 +42,11 @@ def test_multi_vector_pack_rejects_ragged_vectors():
 
 def test_near_vector_request_rejects_ragged_multi_vector():
     query = _QueryGRPC(
-        _ServerVersion.from_string("1.29.0"),
-        "TestCollection",
-        None,
-        None,
-        True,
-        True,
-        True,
+        weaviate_version=_ServerVersion.from_string("1.32.0"),
+        name="TestCollection",
+        tenant=None,
+        consistency_level=None,
+        validate_arguments=True,
     )
 
     with pytest.raises(WeaviateInvalidInputError, match="consistent dimensions"):
