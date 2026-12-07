@@ -182,7 +182,7 @@ class ErrorObject:
     Attributes:
         message: The reason the object failed.
         object_: The object that failed.
-        original_uuid: The UUID of the object as it was submitted, always set and always a string.
+        original_uuid: The UUID of the failed object. If omitted, defaults to the string form of `object_.uuid`.
     """
 
     message: str
