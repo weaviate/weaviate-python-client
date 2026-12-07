@@ -18,10 +18,13 @@ class DebugRESTObject(BaseModel):
 
 
 class DistributedTaskUnit(BaseModel):
-    """A unit of a distributed task."""
+    """A unit of a distributed task.
 
-    id: str = Field(...)  # noqa: A003
-    node_id: str = Field(..., alias="nodeId")
+    `node_id` is `None` while the unit is pending and unassigned. `id` is `None` when RBAC redacts it for callers without tenant/shard read permissions.
+    """
+
+    id: Optional[str] = Field(None)  # noqa: A003
+    node_id: Optional[str] = Field(None, alias="nodeId")
     status: str = Field(...)
     progress: Optional[float] = Field(None)
     error: Optional[str] = Field(None)
