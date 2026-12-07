@@ -1,6 +1,6 @@
 from typing import Dict, List, Union
 
-import httpx
+import httpx2
 import pytest
 
 import weaviate.classes as wvc
@@ -35,7 +35,7 @@ def test_oidc_session_uses_connection_transports(
     oidc_config: Dict[str, Union[str, List[str]]],
 ) -> None:
     """The OIDC session is the REST client, so it must use the connection's mounts and trust_env."""
-    transport = httpx.HTTPTransport()
+    transport = httpx2.HTTPTransport()
     auth = _Auth(
         oidc_config=oidc_config,
         credentials=wvc.init.Auth.bearer_token(
@@ -57,7 +57,7 @@ async def test_oidc_session_uses_connection_transports_async(
     oidc_config: Dict[str, Union[str, List[str]]],
 ) -> None:
     """The async OIDC session is the REST client, too."""
-    transport = httpx.AsyncHTTPTransport()
+    transport = httpx2.AsyncHTTPTransport()
     auth = _Auth(
         oidc_config=oidc_config,
         credentials=wvc.init.Auth.bearer_token(

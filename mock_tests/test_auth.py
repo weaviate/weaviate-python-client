@@ -91,7 +91,7 @@ def test_oidc_session_follows_connection_config(
 ) -> None:
     """Test that the OIDC session, which is the REST client, follows the connection's config.
 
-    httpx defaults trust_env to True, AdditionalConfig to False.
+    httpx2 defaults trust_env to True, AdditionalConfig to False.
     """
     weaviate_auth_mock.expect_request("/auth").respond_with_json(
         {"access_token": ACCESS_TOKEN, "expires_in": 500}
@@ -225,7 +225,7 @@ async def test_token_refresh_survives_failures_async(
 ) -> None:
     """A failing refresh must not kill the refresher: warn, retry, stay alive.
 
-    A 400 invalid_grant makes authlib raise OAuthError, which is not an httpx.HTTPError.
+    A 400 invalid_grant makes authlib raise OAuthError, which is not an httpx2.HTTPError.
     """
     hits = _reject_refreshes(weaviate_auth_mock)
 
@@ -256,7 +256,7 @@ def test_token_refresh_survives_failures(
 ) -> None:
     """Sync twin of the test above.
 
-    The daemon thread used to die silently on anything but an httpx.HTTPError.
+    The daemon thread used to die silently on anything but an httpx2.HTTPError.
     """
     hits = _reject_refreshes(weaviate_auth_mock)
 

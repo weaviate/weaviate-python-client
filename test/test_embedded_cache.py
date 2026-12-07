@@ -5,7 +5,7 @@ import zipfile
 from pathlib import Path
 from typing import List
 
-import httpx
+import httpx2
 import pytest
 
 from weaviate import embedded
@@ -21,8 +21,8 @@ def _instance(version: str, root: Path) -> embedded.EmbeddedV4:
     )
 
 
-def _latest_redirect(tag: str) -> httpx.Response:
-    return httpx.Response(
+def _latest_redirect(tag: str) -> httpx2.Response:
+    return httpx2.Response(
         302, headers={"location": f"https://github.com/weaviate/weaviate/releases/tag/{tag}"}
     )
 
@@ -111,7 +111,9 @@ def test_custom_url_does_not_reuse_anonymous_legacy_binary(
 def test_known_version_reuses_existing_cache(
     tmp_path: Path, downloads: List[str], monkeypatch: pytest.MonkeyPatch, version: str
 ) -> None:
-    monkeypatch.setattr(embedded.httpx, "head", lambda url: _latest_redirect("v1.39.7"))
+    monkeypatch.setattr(
+        embedded.httpx2.Client, "head", lambda self, url, **kwargs: _latest_redirect("v1.39.7")
+    )
     instance = _instance(version, tmp_path)
     cached = tmp_path / "bin" / f"weaviate-v1.39.7-{hashlib.sha256(b'v1.39.7').hexdigest()}"
     cached.write_bytes(b"the cached official version")
@@ -127,7 +129,9 @@ def test_latest_resolves_current_version_before_reusing_cache(
     tmp_path: Path, downloads: List[str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
     tags = iter(["v1.39.7", "v1.40.0"])
-    monkeypatch.setattr(embedded.httpx, "head", lambda url: _latest_redirect(next(tags)))
+    monkeypatch.setattr(
+        embedded.httpx2.Client, "head", lambda self, url, **kwargs: _latest_redirect(next(tags))
+    )
     (tmp_path / "bin").mkdir()
     for tag in ["v1.39.7", "v1.40.0"]:
         cached = tmp_path / "bin" / f"weaviate-{tag}-{hashlib.sha256(tag.encode()).hexdigest()}"

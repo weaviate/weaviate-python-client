@@ -17,10 +17,11 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Dict, Optional, Tuple
 
-import httpx
+import httpx2
 import validators
 
 from weaviate import exceptions
+from weaviate.connect.base import _default_ssl_context, _env_proxy_mounts
 from weaviate.exceptions import WeaviateStartUpError
 from weaviate.logger import logger
 
@@ -126,7 +127,10 @@ class _EmbeddedBase:
             self._parsed_weaviate_version = version_tag
             self._set_download_url_from_version_tag(version_tag)
         elif self.options.version == "latest":
-            response = httpx.head(GITHUB_LATEST_RELEASE_URL)
+            with httpx2.Client(
+                verify=_default_ssl_context(), mounts=_env_proxy_mounts("sync")
+            ) as client:
+                response = client.head(GITHUB_LATEST_RELEASE_URL)
             location = response.headers.get("location", "")
             if response.status_code != 302 or "/releases/tag/" not in location:
                 raise exceptions.UnexpectedStatusCodeError(

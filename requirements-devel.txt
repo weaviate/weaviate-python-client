@@ -1,4 +1,4 @@
-httpx==0.26.0
+httpx2==2.12.0
 validators==0.34.0
 authlib==1.9.1
 # Python 3.15 needs the first releases with cp315 wheels; older ones build from source.
