@@ -1,7 +1,7 @@
-from datetime import datetime
-from typing import Any, Optional
+from datetime import datetime, timezone
+from typing import Annotated, Any, Optional
 
-from pydantic import BaseModel, Field, field_validator
+from pydantic import AfterValidator, BaseModel, Field, field_validator
 
 from weaviate.types import uuid_package
 
@@ -17,6 +17,14 @@ class DebugRESTObject(BaseModel):
     vectors: Optional[dict[str, list[float]]] = Field(None)
 
 
+def _normalize_task_timestamp(value: Optional[datetime]) -> Optional[datetime]:
+    # Older servers serialize unset timestamps as Go's zero time instead of omitting them.
+    return None if value == datetime.min.replace(tzinfo=timezone.utc) else value
+
+
+_OptionalTaskTimestamp = Annotated[Optional[datetime], AfterValidator(_normalize_task_timestamp)]
+
+
 class DistributedTaskUnit(BaseModel):
     """A unit of a distributed task.
 
@@ -28,8 +36,8 @@ class DistributedTaskUnit(BaseModel):
     status: str = Field(...)
     progress: Optional[float] = Field(None)
     error: Optional[str] = Field(None)
-    updated_at: Optional[datetime] = Field(None, alias="updatedAt")
-    finished_at: Optional[datetime] = Field(None, alias="finishedAt")
+    updated_at: _OptionalTaskTimestamp = Field(None, alias="updatedAt")
+    finished_at: _OptionalTaskTimestamp = Field(None, alias="finishedAt")
 
 
 class DistributedTask(BaseModel):
@@ -42,7 +50,7 @@ class DistributedTask(BaseModel):
     version: int = Field(...)
     status: str = Field(...)
     started_at: datetime = Field(..., alias="startedAt")
-    finished_at: Optional[datetime] = Field(None, alias="finishedAt")
+    finished_at: _OptionalTaskTimestamp = Field(None, alias="finishedAt")
     finished_nodes: list[str] = Field(default_factory=list, alias="finishedNodes")
     error: Optional[str] = Field(None)
     payload: Optional[dict[str, Any]] = Field(None)

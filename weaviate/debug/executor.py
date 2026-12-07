@@ -52,10 +52,10 @@ class _DebugExecutor(Generic[ConnectionType]):
         )
 
     def list_tasks(self) -> executor.Result[dict[str, list[DistributedTask]]]:
-        """Use the REST API endpoint /tasks to list all distributed tasks currently active or available in the cluster.
+        """List the distributed tasks visible to the caller, grouped by task namespace.
 
         Distributed tasks are long-running background operations, such as reindexing, that are tracked
-        across the cluster's nodes. The returned mapping is keyed by task namespace.
+        across the cluster's nodes.
         """
 
         def resp(response: Response) -> dict[str, list[DistributedTask]]:
