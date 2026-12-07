@@ -1,24 +1,39 @@
-import weaviate
-from weaviate.classes.debug import DistributedTask
+from datetime import datetime, timezone
+
 from pytest_httpserver import HTTPServer
+
+import weaviate
+from weaviate.classes.debug import DistributedTask, DistributedTaskUnit
 
 
 def test_list_tasks(weaviate_client: weaviate.WeaviateClient, weaviate_mock: HTTPServer) -> None:
-    weaviate_mock.expect_request("/v1/tasks").respond_with_json(
+    weaviate_mock.expect_request("/v1/tasks", method="GET").respond_with_json(
         {
             "reindex": [
                 {
                     "id": "task-1",
                     "version": 1,
-                    "status": "running",
+                    "status": "STARTED",
                     "startedAt": "2026-01-01T00:00:00Z",
-                    "finishedNodes": ["node1"],
+                    "finishedNodes": None,
                     "payload": {"collection": "MyCollection"},
+                    "units": [
+                        {
+                            "id": "shard-1",
+                            "nodeId": "node1",
+                            "status": "COMPLETED",
+                            "progress": 1.0,
+                            "updatedAt": "2026-01-01T00:04:00Z",
+                            "finishedAt": "2026-01-01T00:04:00Z",
+                        },
+                        {"id": "shard-2", "status": "PENDING"},
+                        {"nodeId": "node2", "status": "FAILED", "error": "hidden"},
+                    ],
                 },
                 {
                     "id": "task-2",
                     "version": 1,
-                    "status": "finished",
+                    "status": "FINISHED",
                     "startedAt": "2026-01-01T00:00:00Z",
                     "finishedAt": "2026-01-01T00:05:00Z",
                     "finishedNodes": ["node1", "node2"],
@@ -29,27 +44,36 @@ def test_list_tasks(weaviate_client: weaviate.WeaviateClient, weaviate_mock: HTT
 
     tasks = weaviate_client.debug.list_tasks()
 
-    assert list(tasks.keys()) == ["reindex"]
-    assert len(tasks["reindex"]) == 2
+    assert list(tasks) == ["reindex"]
+    started, finished = tasks["reindex"]
 
-    first = tasks["reindex"][0]
-    assert isinstance(first, DistributedTask)
-    assert first.id == "task-1"
-    assert first.status == "running"
-    assert first.finished_at is None
-    assert first.finished_nodes == ["node1"]
-    assert first.payload == {"collection": "MyCollection"}
+    assert isinstance(started, DistributedTask)
+    assert started.id == "task-1"
+    assert started.started_at == datetime(2026, 1, 1, tzinfo=timezone.utc)
+    assert started.finished_at is None
+    assert started.finished_nodes == []
+    assert started.payload == {"collection": "MyCollection"}
+    assert started.units is not None
+    completed, pending, redacted = started.units
 
-    second = tasks["reindex"][1]
-    assert second.id == "task-2"
-    assert second.status == "finished"
-    assert second.finished_nodes == ["node1", "node2"]
+    assert isinstance(completed, DistributedTaskUnit)
+    assert completed.node_id == "node1"
+    assert completed.progress == 1.0
+    assert completed.updated_at == datetime(2026, 1, 1, 0, 4, tzinfo=timezone.utc)
+    assert completed.finished_at == datetime(2026, 1, 1, 0, 4, tzinfo=timezone.utc)
+    assert pending.node_id is None
+    assert redacted.id is None
+    assert redacted.error == "hidden"
+
+    assert finished.finished_nodes == ["node1", "node2"]
+    assert finished.finished_at == datetime(2026, 1, 1, 0, 5, tzinfo=timezone.utc)
+    assert finished.units is None
 
 
 def test_list_tasks_empty(
     weaviate_client: weaviate.WeaviateClient, weaviate_mock: HTTPServer
 ) -> None:
-    weaviate_mock.expect_request("/v1/tasks").respond_with_json({})
+    weaviate_mock.expect_request("/v1/tasks", method="GET").respond_with_json({})
 
     tasks = weaviate_client.debug.list_tasks()
 
