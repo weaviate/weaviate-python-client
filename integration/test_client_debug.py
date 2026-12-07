@@ -7,13 +7,7 @@ from integration.conftest import (
     CollectionFactory,
 )
 from weaviate.classes.config import DataType, Property
-from weaviate.classes.debug import DebugRESTObject
-from weaviate.exceptions import UnexpectedStatusCodeError
-
-# The /v1/tasks REST endpoint landed on weaviate-core's stable/v1.37 branch on 2026-06-29
-# but isn't in every Docker image this suite's version matrix pins yet, so older builds
-# still respond 501 "not yet implemented" rather than a real payload.
-_DISTRIBUTED_TASKS_NOT_IMPLEMENTED = 501
+from weaviate.classes.debug import DebugRESTObject, DistributedTask
 
 
 def test_get_object_single_node(
@@ -74,25 +68,27 @@ def test_get_object_multi_node(
 def test_list_tasks(client_factory: ClientFactory) -> None:
     client = client_factory()
 
-    try:
-        tasks = client.debug.list_tasks()
-    except UnexpectedStatusCodeError as e:
-        if e.status_code == _DISTRIBUTED_TASKS_NOT_IMPLEMENTED:
-            pytest.skip("distributed tasks endpoint not yet implemented on this server build")
-        raise
+    if client._connection._weaviate_version.is_lower_than(1, 38, 0):
+        pytest.skip("Distributed tasks endpoint is enabled by default from Weaviate 1.38.0")
 
+    tasks = client.debug.list_tasks()
     assert isinstance(tasks, dict)
+    for namespace, namespace_tasks in tasks.items():
+        assert isinstance(namespace, str)
+        assert isinstance(namespace_tasks, list)
+        assert all(isinstance(task, DistributedTask) for task in namespace_tasks)
 
 
 @pytest.mark.asyncio
 async def test_list_tasks_async(async_client_factory: AsyncClientFactory) -> None:
     client = await async_client_factory()
 
-    try:
-        tasks = await client.debug.list_tasks()
-    except UnexpectedStatusCodeError as e:
-        if e.status_code == _DISTRIBUTED_TASKS_NOT_IMPLEMENTED:
-            pytest.skip("distributed tasks endpoint not yet implemented on this server build")
-        raise
+    if client._connection._weaviate_version.is_lower_than(1, 38, 0):
+        pytest.skip("Distributed tasks endpoint is enabled by default from Weaviate 1.38.0")
 
+    tasks = await client.debug.list_tasks()
     assert isinstance(tasks, dict)
+    for namespace, namespace_tasks in tasks.items():
+        assert isinstance(namespace, str)
+        assert isinstance(namespace_tasks, list)
+        assert all(isinstance(task, DistributedTask) for task in namespace_tasks)
