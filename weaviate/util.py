@@ -445,6 +445,19 @@ def _capitalize_first_letter(string: str) -> str:
     return string[0].capitalize() + string[1:]
 
 
+def _normalize_collection_selector(selector: str) -> str:
+    """Capitalize the collection name without changing its optional namespace prefix."""
+    if not isinstance(selector, str):
+        raise TypeError(f"Expected a string collection selector, got {type(selector).__name__}.")
+    parts = selector.split(":")
+    if len(parts) > 2 or "" in parts:
+        raise ValueError(
+            f"Invalid collection selector {selector!r}: expected 'name' or 'namespace:name'."
+        )
+    parts[-1] = _capitalize_first_letter(parts[-1])
+    return ":".join(parts)
+
+
 def check_batch_result(
     results: Optional[List[Dict[str, Any]]],
 ) -> None:

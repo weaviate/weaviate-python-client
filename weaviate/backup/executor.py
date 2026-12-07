@@ -31,9 +31,9 @@ from weaviate.exceptions import (
     WeaviateUnsupportedFeatureError,
 )
 from weaviate.util import (
-    _capitalize_first_letter,
     _decode_json_response_dict,
     _decode_json_response_list,
+    _normalize_collection_selector,
 )
 
 
@@ -55,6 +55,9 @@ class _BackupExecutor(Generic[ConnectionType]):
         include_users: Union[List[str], str, None] = None,
     ) -> executor.Result[BackupReturn]:
         """Create a backup of all/per collection Weaviate objects.
+
+        For both include and exclude lists, `namespace:collection` preserves the namespace
+        and capitalizes the first letter of the collection name.
 
         Args:
             backup_id: The identifier name of the backup. NOTE: Case insensitive.
@@ -79,7 +82,9 @@ class _BackupExecutor(Generic[ConnectionType]):
         Raises:
             requests.ConnectionError: If the network connection to weaviate fails.
             weaviate.exceptions.UnexpectedStatusCodeError: If weaviate reports a none OK status.
-            TypeError: One of the arguments have a wrong type.
+            TypeError: An argument has the wrong type (including a non-string collection selector),
+                or both `include_collections` and `exclude_collections` are nonempty.
+            ValueError: A collection selector has an empty component or more than one colon.
         """
         (
             backup_id,
@@ -268,6 +273,9 @@ class _BackupExecutor(Generic[ConnectionType]):
     ) -> executor.Result[BackupReturn]:
         """Restore a backup of all/per collection Weaviate objects.
 
+        For both include and exclude lists, `namespace:collection` preserves the namespace
+        and capitalizes the first letter of the collection name.
+
         Args:
             backup_id: The identifier name of the backup. NOTE: Case insensitive.
             backend: The backend storage from where to restore the backup.
@@ -287,6 +295,9 @@ class _BackupExecutor(Generic[ConnectionType]):
         Raises:
             requests.ConnectionError: If the network connection to weaviate fails.
             weaviate.exceptions.UnexpectedStatusCodeError: If weaviate reports a none OK status.
+            TypeError: An argument has the wrong type (including a non-string collection selector),
+                or both `include_collections` and `exclude_collections` are nonempty.
+            ValueError: A collection selector has an empty component or more than one colon.
         """
         (
             backup_id,
@@ -576,8 +587,8 @@ def _get_and_validate_create_restore_arguments(
     if include_classes and exclude_classes:
         raise TypeError("Either 'include_classes' OR 'exclude_classes' can be set, not both.")
 
-    include_classes = [_capitalize_first_letter(cls) for cls in include_classes]
-    exclude_classes = [_capitalize_first_letter(cls) for cls in exclude_classes]
+    include_classes = [_normalize_collection_selector(cls) for cls in include_classes]
+    exclude_classes = [_normalize_collection_selector(cls) for cls in exclude_classes]
 
     return (backup_id.lower(), backend, include_classes, exclude_classes)
 
