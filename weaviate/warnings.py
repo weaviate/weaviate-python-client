@@ -80,15 +80,6 @@ class _Warnings:
         )
 
     @staticmethod
-    def weaviate_too_old_vs_latest(server_version: str) -> None:
-        warnings.warn(
-            message=f"""Dep004: You are connected to Weaviate {server_version}.
-            Consider upgrading to the latest version. See https://www.weaviate.io/developers/weaviate for details.""",
-            category=DeprecationWarning,
-            stacklevel=1,
-        )
-
-    @staticmethod
     def weaviate_client_too_old_vs_latest(client_version: str, latest_version: str) -> None:
         warnings.warn(
             message=f"""Dep005: You are using weaviate-client version {client_version}. The latest version is {latest_version}.
@@ -104,30 +95,6 @@ class _Warnings:
             f"Import {name} from its module: weaviate.{loc}",
             DeprecationWarning,
             stacklevel=2,  # don't increase stacklevel, as this otherwise writes the auth-secrets into the log
-        )
-
-    @staticmethod
-    def palm_to_google_t2v() -> None:
-        warnings.warn(
-            "Dep011: text2vec-palm is deprecated and will be removed in Q2 25. Use text2vec-google instead.",
-            DeprecationWarning,
-            stacklevel=1,
-        )
-
-    @staticmethod
-    def palm_to_google_m2v() -> None:
-        warnings.warn(
-            "Dep012: multi2vec-palm is deprecated and will be removed in Q2 25. Use multi2vec-google instead.",
-            DeprecationWarning,
-            stacklevel=1,
-        )
-
-    @staticmethod
-    def palm_to_google_gen() -> None:
-        warnings.warn(
-            "Dep013: generative.palm is deprecated and will be removed in Q2 25. Use generative.google instead.",
-            DeprecationWarning,
-            stacklevel=1,
         )
 
     @staticmethod
@@ -311,6 +278,15 @@ class _Warnings:
             date value, as an unset property is returned as null and never reaches this path.
             None will be returned.""",
             category=UserWarning,
+            stacklevel=1,
+        )
+
+    @staticmethod
+    def skip_vectorization_ignored_with_vector_config(property_name: str) -> None:
+        warnings.warn(
+            message=f"""Dep032: `skip_vectorization` on property "{property_name}" has no effect when the collection is
+            created with `vector_config`. Use `source_properties` on the vector to choose which properties are vectorized.""",
+            category=DeprecationWarning,
             stacklevel=1,
         )
 
