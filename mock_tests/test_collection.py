@@ -1,9 +1,11 @@
 import datetime
-from typing import Any, Dict, Literal
+import json
+from typing import Any, Dict, List, Literal
 
 import grpc
 import pytest
 from pytest_httpserver import HTTPServer
+from werkzeug import Request, Response
 
 import weaviate
 import weaviate.classes as wvc
@@ -16,6 +18,7 @@ from mock_tests.conftest import (
     MockRetriesWeaviateService,
 )
 from weaviate.backup.backup import BackupStorage
+from weaviate.collections.classes.config_methods import _collection_config_from_json
 from weaviate.collections.classes.config import (
     BM25Config,
     CollectionConfig,
@@ -24,6 +27,7 @@ from weaviate.collections.classes.config import (
     ReplicationConfig,
     ReplicationDeletionStrategy,
     ShardingConfig,
+    ShardStatus,
     StopwordsConfig,
     StopwordsPreset,
     VectorDistances,
@@ -38,6 +42,7 @@ from weaviate.exceptions import (
     InsufficientPermissionsError,
     UnexpectedStatusCodeError,
     WeaviateStartUpError,
+    WeaviateUnsupportedFeatureError,
 )
 
 ACCESS_TOKEN = "HELLO!IamAnAccessToken"
@@ -67,10 +72,45 @@ def test_insufficient_permissions(
     weaviate_mock.check_assertions()
 
 
-def test_old_version(ready_mock: HTTPServer, start_grpc_server: grpc.Server) -> None:
-    ready_mock.expect_request("/v1/meta").respond_with_json({"version": "1.23.4"})
-    with pytest.raises(WeaviateStartUpError):
-        weaviate.connect_to_local(port=MOCK_PORT, host=MOCK_IP, skip_init_checks=True)
+@pytest.mark.parametrize("version,supported", [("1.31.0", False), ("1.32.0", True)])
+def test_min_version(
+    ready_mock: HTTPServer, start_grpc_server: grpc.Server, version: str, supported: bool
+) -> None:
+    ready_mock.expect_request("/v1/meta").respond_with_json({"version": version})
+    if supported:
+        client = weaviate.connect_to_local(
+            port=MOCK_PORT, host=MOCK_IP, grpc_port=MOCK_PORT_GRPC, skip_init_checks=True
+        )
+        assert client.is_connected()
+        client.close()
+    else:
+        with pytest.raises(WeaviateStartUpError) as e:
+            weaviate.connect_to_local(
+                port=MOCK_PORT, host=MOCK_IP, grpc_port=MOCK_PORT_GRPC, skip_init_checks=True
+            )
+        assert "1.32.0 or higher" in e.value.message
+    ready_mock.check_assertions()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("version,supported", [("1.31.0", False), ("1.32.0", True)])
+async def test_min_version_async(
+    ready_mock: HTTPServer, start_grpc_server: grpc.Server, version: str, supported: bool
+) -> None:
+    ready_mock.expect_request("/v1/meta").respond_with_json({"version": version})
+    client = weaviate.use_async_with_local(
+        port=MOCK_PORT, host=MOCK_IP, grpc_port=MOCK_PORT_GRPC, skip_init_checks=True
+    )
+    try:
+        if supported:
+            await client.connect()
+            assert client.is_connected()
+        else:
+            with pytest.raises(WeaviateStartUpError) as e:
+                await client.connect()
+            assert "1.32.0 or higher" in e.value.message
+    finally:
+        await client.close()
     ready_mock.check_assertions()
 
 
@@ -434,6 +474,52 @@ def test_backup_cancel_while_create_and_restore(
         )
 
 
+def test_backup_create_include_roles_users(
+    weaviate_no_auth_mock: HTTPServer, start_grpc_server: grpc.Server
+) -> None:
+    client = weaviate.connect_to_local(port=MOCK_PORT, host=MOCK_IP, grpc_port=MOCK_PORT_GRPC)
+    bodies: List[Dict[str, Any]] = []
+
+    def handler(request: Request) -> Response:
+        bodies.append(request.get_json())
+        return Response(json.dumps({"status": "STARTED", "path": "path", "id": "id"}))
+
+    weaviate_no_auth_mock.expect_request(
+        "/v1/backups/filesystem", method="POST"
+    ).respond_with_handler(handler)
+
+    client.backup.create(backup_id="id", backend=BackupStorage.FILESYSTEM)
+    assert "includeRoles" not in bodies[0] and "includeUsers" not in bodies[0]
+
+    # the mock reports 1.36, below the 1.40 minimum
+    with pytest.raises(WeaviateUnsupportedFeatureError):
+        client.backup.create(backup_id="id", backend=BackupStorage.FILESYSTEM, include_roles="r")
+
+
+def test_backup_create_include_roles_users_sent(
+    httpserver: HTTPServer, start_grpc_server: grpc.Server
+) -> None:
+    httpserver.expect_request("/v1/.well-known/ready").respond_with_json({})
+    httpserver.expect_request("/v1/meta").respond_with_json({"version": "1.40.0"})
+    bodies: List[Dict[str, Any]] = []
+
+    def handler(request: Request) -> Response:
+        bodies.append(request.get_json())
+        return Response(json.dumps({"status": "STARTED", "path": "path", "id": "id"}))
+
+    httpserver.expect_request("/v1/backups/filesystem", method="POST").respond_with_handler(handler)
+
+    client = weaviate.connect_to_local(port=MOCK_PORT, host=MOCK_IP, grpc_port=MOCK_PORT_GRPC)
+    client.backup.create(
+        backup_id="id",
+        backend=BackupStorage.FILESYSTEM,
+        include_roles="r",
+        include_users=["u1", "u2"],
+    )
+    assert bodies[0]["includeRoles"] == ["r"]
+    assert bodies[0]["includeUsers"] == ["u1", "u2"]
+
+
 def test_grpc_retry_logic(
     retries: tuple[weaviate.collections.Collection, MockRetriesWeaviateService],
 ) -> None:
@@ -514,6 +600,145 @@ async def test_async_collection_exists(weaviate_mock: HTTPServer) -> None:
         with pytest.raises(weaviate.exceptions.UnexpectedStatusCodeError) as e:
             await client.collections.use(erroring).exists()
         assert e.value.status_code == 500
+
+
+def test_delete_vector_index(weaviate_mock: HTTPServer) -> None:
+    # the collection name is capitalized by the client before it hits the path
+    weaviate_mock.expect_request(
+        "/v1/schema/Test/vectors/vec/index", method="DELETE"
+    ).respond_with_json(response_json={}, status=200)
+    weaviate_mock.expect_request(
+        "/v1/schema/Test/vectors/missing/index", method="DELETE"
+    ).respond_with_json(
+        response_json={"error": [{"message": "vector index missing not found"}]}, status=422
+    )
+    weaviate_mock.expect_request(
+        "/v1/schema/Test/vectors/disabled/index", method="DELETE"
+    ).respond_with_json(
+        response_json={
+            "error": [
+                {
+                    "message": "alter schema drop vector index endpoint is experimental and disabled by default"
+                }
+            ]
+        },
+        status=500,
+    )
+
+    with weaviate.connect_to_local(
+        port=MOCK_PORT, host=MOCK_IP, grpc_port=MOCK_PORT_GRPC, skip_init_checks=True
+    ) as client:
+        assert client.collections.use("test").config.delete_vector_index("vec") is None
+
+        # a non-OK answer (e.g. unknown vector name) surfaces as UnexpectedStatusCodeError
+        with pytest.raises(weaviate.exceptions.UnexpectedStatusCodeError) as e:
+            client.collections.use("test").config.delete_vector_index("missing")
+        assert e.value.status_code == 422
+
+        # a disabled experimental endpoint answers 500; the server message must reach the
+        # exception rather than being masked as a missing vector
+        with pytest.raises(weaviate.exceptions.UnexpectedStatusCodeError) as disabled:
+            client.collections.use("test").config.delete_vector_index("disabled")
+        assert disabled.value.status_code == 500
+        assert "experimental and disabled by default" in disabled.value.message
+
+        with pytest.raises(weaviate.exceptions.WeaviateInvalidInputError):
+            client.collections.use("test").config.delete_vector_index(42)  # type: ignore[arg-type]
+
+
+def test_get_shards_parses_all_statuses(weaviate_mock: HTTPServer) -> None:
+    weaviate_mock.expect_request("/v1/schema/Test/shards", method="GET").respond_with_json(
+        response_json=[
+            {
+                "name": "shard1",
+                "status": "UNAVAILABLE",
+                "vectorQueueSize": 0,
+                "per_node_status": {"node1": "READY", "node2": "UNAVAILABLE"},
+            },
+            {"name": "shard2", "status": "RECOVERING", "vectorQueueSize": 3},
+        ],
+        status=200,
+    )
+
+    with weaviate.connect_to_local(
+        port=MOCK_PORT, host=MOCK_IP, grpc_port=MOCK_PORT_GRPC, skip_init_checks=True
+    ) as client:
+        shards = client.collections.use("test").config.get_shards()
+
+    assert shards == [
+        ShardStatus(
+            name="shard1",
+            status="UNAVAILABLE",
+            vector_queue_size=0,
+            per_node_status={"node1": "READY", "node2": "UNAVAILABLE"},
+        ),
+        ShardStatus(name="shard2", status="RECOVERING", vector_queue_size=3, per_node_status=None),
+    ]
+
+
+def test_create_from_dict_skips_dropped_vectors(weaviate_mock: HTTPServer) -> None:
+    """Entries with vectorIndexType "none" cannot be re-created and are stripped before the POST."""
+    bodies: List[Dict[str, Any]] = []
+
+    def handler(request: Request) -> Response:
+        body = request.get_json()
+        bodies.append(body)
+        return Response(json.dumps({"class": body["class"]}), content_type="application/json")
+
+    weaviate_mock.expect_request("/v1/schema", method="POST").respond_with_handler(handler)
+
+    hnsw_entry = {"vectorizer": {"none": {}}, "vectorIndexType": "hnsw", "vectorIndexConfig": {}}
+    dropped_entry = {"vectorizer": {"none": {}}, "vectorIndexType": "none"}
+
+    with weaviate.connect_to_local(
+        port=MOCK_PORT, host=MOCK_IP, grpc_port=MOCK_PORT_GRPC, skip_init_checks=True
+    ) as client:
+        with pytest.warns(UserWarning, match=r"Col001.*dropped"):
+            client.collections.create_from_dict(
+                {
+                    "class": "TestDropped",
+                    "vectorConfig": {"dropped": dropped_entry, "kept": hnsw_entry},
+                }
+            )
+        assert bodies[-1]["vectorConfig"] == {"kept": hnsw_entry}
+
+        # a create whose vectorConfig would end up empty is rejected: the server would treat it
+        # as a legacy collection and apply its default vector index
+        requests_before = len(bodies)
+        with pytest.raises(weaviate.exceptions.WeaviateInvalidInputError, match="legacy"):
+            client.collections.create_from_dict(
+                {"class": "TestAllDropped", "vectorConfig": {"only": dropped_entry}}
+            )
+        assert len(bodies) == requests_before
+
+        # once the drops finished, the export carries no vectorConfig and no "none" markers at
+        # all; create_from_config must still reject it rather than post a legacy-style schema
+        cleaned_up_export = _collection_config_from_json(
+            {
+                "class": "TestAllDroppedCleanedUp",
+                "properties": [],
+                "invertedIndexConfig": {
+                    "bm25": {"b": 0.75, "k1": 1.2},
+                    "cleanupIntervalSeconds": 60,
+                    "stopwords": {"preset": "en", "additions": None, "removals": None},
+                },
+                "multiTenancyConfig": {"enabled": False},
+                "replicationConfig": {"factor": 1, "deletionStrategy": "NoAutomatedResolution"},
+                "shardingConfig": {
+                    "virtualPerPhysical": 128,
+                    "desiredCount": 1,
+                    "actualCount": 1,
+                    "desiredVirtualCount": 128,
+                    "actualVirtualCount": 128,
+                    "key": "_id",
+                    "strategy": "hash",
+                    "function": "murmur3",
+                },
+            }
+        )
+        with pytest.raises(weaviate.exceptions.WeaviateInvalidInputError, match="legacy"):
+            client.collections.create_from_config(cleaned_up_export)
+        assert len(bodies) == requests_before
 
 
 def test_grpc_client_version_header(

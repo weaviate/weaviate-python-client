@@ -1,5 +1,6 @@
 import datetime
-from typing import Generator, List, Optional, Union
+import time
+from typing import Any, Callable, Dict, Generator, List, Optional, Union
 
 import pytest as pytest
 from _pytest.fixtures import SubRequest
@@ -11,6 +12,7 @@ from integration.conftest import (
     OpenAICollection,
     _sanitize_collection_name,
 )
+from weaviate.collections import Collection
 from weaviate.collections.classes.config import (
     _BQConfig,
     _CollectionConfig,
@@ -21,6 +23,7 @@ from weaviate.collections.classes.config import (
     _VectorIndexConfigDynamic,
     _VectorIndexConfigFlat,
     _VectorIndexConfigHNSW,
+    _VectorIndexConfigNone,
     _VectorIndexConfigHNSWUpdate,
     Configure,
     Reconfigure,
@@ -37,6 +40,7 @@ from weaviate.collections.classes.config import (
     Rerankers,
     _RerankerProvider,
     Tokenization,
+    _NamedVectorConfig,
     _NamedVectorConfigCreate,
     _VectorizerConfigCreate,
     IndexName,
@@ -60,7 +64,7 @@ def _expected_async_enabled(version: _ServerVersion, factor: int) -> bool:
     """
     if version.is_at_least(1, 38, 9):
         return factor > 1
-    return version.is_at_least(1, 26, 0)
+    return True
 
 
 @pytest.fixture(scope="module")
@@ -180,10 +184,7 @@ def test_collection_config_empty(collection_factory: CollectionFactory) -> None:
     assert config.vector_index_config.ef == -1
     assert config.vector_index_config.ef_construction == 128
     assert config.vector_index_config.flat_search_cutoff == 40000
-    if collection._connection._weaviate_version.is_lower_than(1, 26, 0):
-        assert config.vector_index_config.max_connections == 64
-    else:
-        assert config.vector_index_config.max_connections == 32
+    assert config.vector_index_config.max_connections == 32
     assert config.vector_index_config.quantizer is None
     assert config.vector_index_config.skip is False
     assert config.vector_index_config.vector_cache_max_objects == 1000000000000
@@ -237,10 +238,7 @@ def test_collection_config_defaults(collection_factory: CollectionFactory) -> No
     assert config.vector_index_config.ef == -1
     assert config.vector_index_config.ef_construction == 128
     assert config.vector_index_config.flat_search_cutoff == 40000
-    if collection._connection._weaviate_version.is_lower_than(1, 26, 0):
-        assert config.vector_index_config.max_connections == 64
-    else:
-        assert config.vector_index_config.max_connections == 32
+    assert config.vector_index_config.max_connections == 32
     assert config.vector_index_config.quantizer is None
     assert config.vector_index_config.skip is False
     assert config.vector_index_config.vector_cache_max_objects == 1000000000000
@@ -356,31 +354,18 @@ def test_collection_config_full(collection_factory: CollectionFactory) -> None:
     assert config.inverted_index_config.stopwords.removals == ["the"]
 
     assert config.multi_tenancy_config.enabled is True
-    if collection._connection._weaviate_version.is_at_least(1, 25, 2):
-        assert config.multi_tenancy_config.auto_tenant_activation is True
-    else:
-        assert config.multi_tenancy_config.auto_tenant_activation is False
-    if collection._connection._weaviate_version.is_at_least(1, 25, 1):
-        assert config.multi_tenancy_config.auto_tenant_creation is True
-    else:
-        assert config.multi_tenancy_config.auto_tenant_creation is False
+    assert config.multi_tenancy_config.auto_tenant_activation is True
+    assert config.multi_tenancy_config.auto_tenant_creation is True
 
     assert config.replication_config.factor == 1
     assert config.replication_config.async_enabled is _expected_async_enabled(
         collection._connection._weaviate_version, factor=1
     )
 
-    if collection._connection._weaviate_version.is_at_least(1, 24, 25):
-        assert (
-            config.replication_config.deletion_strategy
-            == wvc.config.ReplicationDeletionStrategy.DELETE_ON_CONFLICT
-        )
-    else:
-        # default value if not present in schema
-        assert (
-            config.replication_config.deletion_strategy
-            == wvc.config.ReplicationDeletionStrategy.NO_AUTOMATED_RESOLUTION
-        )
+    assert (
+        config.replication_config.deletion_strategy
+        == wvc.config.ReplicationDeletionStrategy.DELETE_ON_CONFLICT
+    )
 
     assert isinstance(config.vector_index_config, _VectorIndexConfigHNSW)
     assert isinstance(config.vector_index_config.quantizer, _PQConfig)
@@ -401,13 +386,7 @@ def test_collection_config_full(collection_factory: CollectionFactory) -> None:
     assert config.vector_index_config.quantizer.training_limit == 1000001
     assert config.vector_index_config.skip is False
     assert config.vector_index_config.vector_cache_max_objects == 100000
-    if collection._connection._weaviate_version.is_at_least(1, 27, 0):
-        assert config.vector_index_config.filter_strategy == wvc.config.VectorFilterStrategy.ACORN
-    else:
-        # default value if not present in schema
-        assert (
-            config.vector_index_config.filter_strategy == wvc.config.VectorFilterStrategy.SWEEPING
-        )
+    assert config.vector_index_config.filter_strategy == wvc.config.VectorFilterStrategy.ACORN
 
     assert config.vector_index_type == VectorIndexType.HNSW
 
@@ -474,12 +453,7 @@ def test_collection_config_update(collection_factory: CollectionFactory) -> None
 
     config = collection.config.get()
 
-    if collection._connection._weaviate_version.is_at_least(
-        1, 25, 2
-    ) or collection._connection._weaviate_version.is_lower_than(1, 25, 0):
-        assert config.description == "Test"
-    else:
-        assert config.description is None
+    assert config.description == "Test"
 
     assert config.inverted_index_config.bm25.b == 0.8
     assert config.inverted_index_config.bm25.k1 == 1.25
@@ -489,21 +463,11 @@ def test_collection_config_update(collection_factory: CollectionFactory) -> None
 
     assert config.replication_config.factor == 2
 
-    if collection._connection._weaviate_version.is_at_least(1, 26, 0):
-        assert config.replication_config.async_enabled is True
-    else:
-        assert config.replication_config.async_enabled is False
-    if collection._connection._weaviate_version.is_at_least(1, 24, 25):
-        assert (
-            config.replication_config.deletion_strategy
-            == wvc.config.ReplicationDeletionStrategy.DELETE_ON_CONFLICT
-        )
-    else:
-        # default value if not present in schema
-        assert (
-            config.replication_config.deletion_strategy
-            == wvc.config.ReplicationDeletionStrategy.NO_AUTOMATED_RESOLUTION
-        )
+    assert config.replication_config.async_enabled is True
+    assert (
+        config.replication_config.deletion_strategy
+        == wvc.config.ReplicationDeletionStrategy.DELETE_ON_CONFLICT
+    )
 
     assert isinstance(config.vector_index_config, _VectorIndexConfigHNSW)
     assert isinstance(config.vector_index_config.quantizer, _PQConfig)
@@ -515,10 +479,7 @@ def test_collection_config_update(collection_factory: CollectionFactory) -> None
     assert config.vector_index_config.ef == -1
     assert config.vector_index_config.ef_construction == 128
     assert config.vector_index_config.flat_search_cutoff == 40000
-    if collection._connection._weaviate_version.is_lower_than(1, 26, 0):
-        assert config.vector_index_config.max_connections == 64
-    else:
-        assert config.vector_index_config.max_connections == 32
+    assert config.vector_index_config.max_connections == 32
     assert config.vector_index_config.quantizer.bit_compression is False
     assert config.vector_index_config.quantizer.centroids == 128
     assert config.vector_index_config.quantizer.encoder.type_ == PQEncoderType.TILE
@@ -528,27 +489,15 @@ def test_collection_config_update(collection_factory: CollectionFactory) -> None
     assert config.vector_index_config.skip is False
     assert config.vector_index_config.vector_cache_max_objects == 2000000
 
-    if collection._connection._weaviate_version.is_at_least(1, 27, 0):
-        assert config.vector_index_config.filter_strategy == wvc.config.VectorFilterStrategy.ACORN
-    else:
-        # default value if not present in schema
-        assert (
-            config.vector_index_config.filter_strategy == wvc.config.VectorFilterStrategy.SWEEPING
-        )
+    assert config.vector_index_config.filter_strategy == wvc.config.VectorFilterStrategy.ACORN
 
     assert config.vector_index_type == VectorIndexType.HNSW
 
     assert config.multi_tenancy_config.enabled is True
 
-    if collection._connection._weaviate_version.is_at_least(1, 25, 2):
-        assert config.multi_tenancy_config.auto_tenant_activation is True
-    else:
-        assert config.multi_tenancy_config.auto_tenant_activation is False
+    assert config.multi_tenancy_config.auto_tenant_activation is True
 
-    if collection._connection._weaviate_version.is_at_least(1, 25, 1):
-        assert config.multi_tenancy_config.auto_tenant_creation is True
-    else:
-        assert config.multi_tenancy_config.auto_tenant_creation is False
+    assert config.multi_tenancy_config.auto_tenant_creation is True
 
     collection.config.update(
         vectorizer_config=Reconfigure.VectorIndex.hnsw(
@@ -561,12 +510,7 @@ def test_collection_config_update(collection_factory: CollectionFactory) -> None
     )
     config = collection.config.get()
 
-    if collection._connection._weaviate_version.is_at_least(
-        1, 25, 2
-    ) or collection._connection._weaviate_version.is_lower_than(1, 25, 0):
-        assert config.description == "Test"
-    else:
-        assert config.description is None
+    assert config.description == "Test"
 
     assert config.inverted_index_config.bm25.b == 0.8
     assert config.inverted_index_config.bm25.k1 == 1.25
@@ -580,10 +524,7 @@ def test_collection_config_update(collection_factory: CollectionFactory) -> None
         == wvc.config.ReplicationDeletionStrategy.NO_AUTOMATED_RESOLUTION
     )
 
-    if collection._connection._weaviate_version.is_at_least(1, 26, 0):
-        assert config.replication_config.async_enabled is True
-    else:
-        assert config.replication_config.async_enabled is False
+    assert config.replication_config.async_enabled is True
 
     assert isinstance(config.vector_index_config, _VectorIndexConfigHNSW)
     assert config.vector_index_config.cleanup_interval_seconds == 300
@@ -594,10 +535,7 @@ def test_collection_config_update(collection_factory: CollectionFactory) -> None
     assert config.vector_index_config.ef == -1
     assert config.vector_index_config.ef_construction == 128
     assert config.vector_index_config.flat_search_cutoff == 40000
-    if collection._connection._weaviate_version.is_lower_than(1, 26, 0):
-        assert config.vector_index_config.max_connections == 64
-    else:
-        assert config.vector_index_config.max_connections == 32
+    assert config.vector_index_config.max_connections == 32
     assert config.vector_index_config.quantizer is None
     assert config.vector_index_config.skip is False
     assert config.vector_index_config.vector_cache_max_objects == 2000000
@@ -622,10 +560,6 @@ def test_hnsw_with_bq(collection_factory: CollectionFactory) -> None:
 
 
 def test_hnsw_with_sq(collection_factory: CollectionFactory) -> None:
-    dummy = collection_factory("dummy")
-    if dummy._connection._weaviate_version.is_lower_than(1, 26, 0):
-        pytest.skip("SQ+HNSW is not supported in Weaviate versions lower than 1.26.0")
-
     collection = collection_factory(
         vector_index_config=Configure.VectorIndex.hnsw(
             vector_cache_max_objects=5,
@@ -641,10 +575,6 @@ def test_hnsw_with_sq(collection_factory: CollectionFactory) -> None:
 
 
 def test_hnsw_with_rq(collection_factory: CollectionFactory) -> None:
-    dummy = collection_factory("dummy")
-    if dummy._connection._weaviate_version.is_lower_than(1, 32, 0):
-        pytest.skip("RQ+HNSW is not supported in Weaviate versions lower than 1.32.0")
-
     collection = collection_factory(
         vector_index_config=Configure.VectorIndex.hnsw(
             vector_cache_max_objects=5,
@@ -700,6 +630,50 @@ def test_hnsw_with_rq4c(collection_factory: CollectionFactory) -> None:
     assert config.vector_index_config.quantizer.centering is True
     assert config.vector_index_config.quantizer.rescore_limit == 50
     assert config.vector_index_config.quantizer.training_limit == 10000
+
+
+@pytest.mark.parametrize(
+    "configure,reconfigure",
+    [
+        (Configure.VectorIndex.Quantizer.pq, Reconfigure.VectorIndex.Quantizer.pq),
+        (Configure.VectorIndex.Quantizer.bq, Reconfigure.VectorIndex.Quantizer.bq),
+        (Configure.VectorIndex.Quantizer.sq, Reconfigure.VectorIndex.Quantizer.sq),
+        (Configure.VectorIndex.Quantizer.rq, Reconfigure.VectorIndex.Quantizer.rq),
+    ],
+    ids=["pq", "bq", "sq", "rq"],
+)
+def test_hnsw_quantizer_rescore_factor(
+    collection_factory: CollectionFactory,
+    configure: Callable[..., Any],
+    reconfigure: Callable[..., Any],
+) -> None:
+    dummy = collection_factory("dummy")
+    if dummy._connection._weaviate_version.is_lower_than(1, 41, 0):
+        pytest.skip("rescoreFactor is not supported in Weaviate versions lower than 1.41.0")
+
+    collection = collection_factory(
+        vector_index_config=Configure.VectorIndex.hnsw(
+            quantizer=configure(rescore_limit=30, rescore_factor=2.5),
+        ),
+    )
+
+    config = collection.config.get()
+    assert isinstance(config.vector_index_config, _VectorIndexConfigHNSW)
+    assert config.vector_index_config.quantizer is not None
+    assert config.vector_index_config.quantizer.rescore_limit == 30
+    assert config.vector_index_config.quantizer.rescore_factor == 2.5
+
+    collection.config.update(
+        vector_index_config=Reconfigure.VectorIndex.hnsw(
+            quantizer=reconfigure(rescore_factor=4),
+        ),
+    )
+
+    config = collection.config.get()
+    assert isinstance(config.vector_index_config, _VectorIndexConfigHNSW)
+    assert config.vector_index_config.quantizer is not None
+    assert config.vector_index_config.quantizer.rescore_limit == 30
+    assert config.vector_index_config.quantizer.rescore_factor == 4
 
 
 def test_hnsw_with_pathseer_filter_strategy(collection_factory: CollectionFactory) -> None:
@@ -877,7 +851,7 @@ def test_collection_update_shards(collection_factory: CollectionFactory) -> None
     collection.tenants.create([Tenant(name="tenant1"), Tenant(name="tenant2")])
     for shard in collection.config.get_shards():
         if shard.per_node_status:
-            assert all(per_node == "READY" for per_node in shard.per_node_status)
+            assert all(per_node == "READY" for per_node in shard.per_node_status.values())
         assert shard.status == "READY"
 
     # all possibilites of calling the function
@@ -964,9 +938,6 @@ def test_config_vector_index_flat_and_quantizer_rq(collection_factory: Collectio
 
 
 def test_config_vector_index_hnsw_and_quantizer_rq(collection_factory: CollectionFactory) -> None:
-    dummy = collection_factory("dummy")
-    if dummy._connection._weaviate_version.is_lower_than(1, 32, 0):
-        pytest.skip("RQ in HNSW index is not supported in Weaviate versions lower than 1.32.0")
     collection = collection_factory(
         vector_index_config=Configure.VectorIndex.hnsw(
             vector_cache_max_objects=234,
@@ -1233,20 +1204,13 @@ def test_config_skip_vector_index(collection_factory: CollectionFactory) -> None
     assert config.vector_index_config.ef == -1
     assert config.vector_index_config.ef_construction == 128
     assert config.vector_index_config.flat_search_cutoff == 40000
-    if collection._connection._weaviate_version.is_lower_than(1, 26, 0):
-        assert config.vector_index_config.max_connections == 64
-    else:
-        assert config.vector_index_config.max_connections == 32
+    assert config.vector_index_config.max_connections == 32
     assert config.vector_index_config.quantizer is None
     assert config.vector_index_config.skip is True
     assert config.vector_index_config.vector_cache_max_objects == 1000000000000
 
 
 def test_dynamic_collection(collection_factory: CollectionFactory) -> None:
-    collection_dummy = collection_factory("dummy", ports=(8090, 50061))
-    if collection_dummy._connection._weaviate_version.is_lower_than(1, 25, 0):
-        pytest.skip("Dynamic index is not supported in Weaviate versions lower than 1.25.0")
-
     collection = collection_factory(
         vector_index_config=Configure.VectorIndex.dynamic(
             distance_metric=VectorDistances.COSINE,
@@ -1440,14 +1404,13 @@ def test_create_custom_generative(collection_factory: CollectionFactory) -> None
     assert config.generative_config.generative == "generative-anyscale"
     assert config.generative_config.model == {"temperature": 0.5}
 
-    if collection._connection._weaviate_version.is_at_least(1, 25, 24):
-        collection.config.update(
-            generative_config=Reconfigure.Generative.custom("generative-dummy"),
-        )
-        config = collection.config.get()
-        assert config.generative_config is not None
-        assert isinstance(config.generative_config.generative, str)
-        assert config.generative_config.generative == "generative-dummy"
+    collection.config.update(
+        generative_config=Reconfigure.Generative.custom("generative-dummy"),
+    )
+    config = collection.config.get()
+    assert config.generative_config is not None
+    assert isinstance(config.generative_config.generative, str)
+    assert config.generative_config.generative == "generative-dummy"
 
 
 def test_create_custom_reranker(collection_factory: CollectionFactory) -> None:
@@ -1469,14 +1432,13 @@ def test_create_custom_reranker(collection_factory: CollectionFactory) -> None:
     assert config.reranker_config.reranker == "reranker-cohere"
     assert config.reranker_config.model == {"model": "rerank-english-v2.0"}
 
-    if collection._connection._weaviate_version.is_at_least(1, 25, 24):
-        collection.config.update(
-            reranker_config=Reconfigure.Reranker.custom("reranker-dummy"),
-        )
-        config = collection.config.get()
-        assert config.reranker_config is not None
-        assert isinstance(config.reranker_config.reranker, str)
-        assert config.reranker_config.reranker == "reranker-dummy"
+    collection.config.update(
+        reranker_config=Reconfigure.Reranker.custom("reranker-dummy"),
+    )
+    config = collection.config.get()
+    assert config.reranker_config is not None
+    assert isinstance(config.reranker_config.reranker, str)
+    assert config.reranker_config.reranker == "reranker-dummy"
 
 
 def test_create_custom_vectorizer(collection_factory: CollectionFactory) -> None:
@@ -1635,10 +1597,6 @@ def test_vectors_export_and_import_dict(
 
 @pytest.mark.parametrize("index_range_filters", [True, False])
 def test_range_filters(collection_factory: CollectionFactory, index_range_filters: bool) -> None:
-    collection_dummy = collection_factory("dummy")
-    if collection_dummy._connection._weaviate_version.is_lower_than(1, 26, 0):
-        pytest.skip("range filters are not supported in Weaviate versions lower than 1.26.0")
-
     collection = collection_factory(
         properties=[
             Property(name="text", data_type=DataType.INT, index_range_filters=index_range_filters)
@@ -1658,10 +1616,6 @@ def test_range_filters(collection_factory: CollectionFactory, index_range_filter
 def test_replication_config(
     collection_factory: CollectionFactory, deletion_strategy: wvc.config.ReplicationDeletionStrategy
 ) -> None:
-    collection_dummy = collection_factory("dummy")
-    if collection_dummy._connection._weaviate_version.is_lower_than(1, 24, 25):
-        pytest.skip("deletion strategy is supported in Weaviate versions lower than 1.24, 25")
-
     collection = collection_factory(
         replication_config=wvc.config.Configure.replication(deletion_strategy=deletion_strategy),
     )
@@ -1865,11 +1819,6 @@ def test_update_property_descriptions(collection_factory: CollectionFactory) -> 
         ],
     )
 
-    if collection._connection._weaviate_version.is_lower_than(1, 27, 0):
-        pytest.skip(
-            "Property descriptions are not supported in currently released Weaviate versions lower than 1.27.0"
-        )
-
     config = collection.config.get()
     assert config.properties[0].description is None
     assert config.properties[1].description is None
@@ -1882,33 +1831,17 @@ def test_update_property_descriptions(collection_factory: CollectionFactory) -> 
             }
         )
 
-    def is_supported():
-        ver = collection._connection._weaviate_version
-        return (
-            (ver.is_at_least(1, 27, 15) and ver.is_lower_than(1, 28, 0))
-            or (ver.is_at_least(1, 28, 9) and ver.is_lower_than(1, 29, 0))
-            or (ver.is_at_least(1, 29, 1))
-        )
+    update()
 
-    if is_supported():
-        update()
-
-        config = collection.config.get()
-        descriptions = [p.description for p in config.properties]
-        assert "Age of the person" in descriptions
-        assert "Name of the person" in descriptions
-    else:
-        with pytest.raises(UnexpectedStatusCodeError):
-            update()
+    config = collection.config.get()
+    descriptions = [p.description for p in config.properties]
+    assert "Age of the person" in descriptions
+    assert "Name of the person" in descriptions
 
 
 def test_config_multi_vector_enabled(
     collection_factory: CollectionFactory,
 ) -> None:
-    dummy = collection_factory("dummy", ports=(8086, 50057))
-    if dummy._connection._weaviate_version.is_lower_than(1, 29, 0):
-        pytest.skip("Multi vector is not supported in Weaviate versions lower than 1.29.0")
-
     collection = collection_factory(
         ports=(8086, 50057),
         properties=[Property(name="name", data_type=DataType.TEXT)],
@@ -1923,10 +1856,7 @@ def test_config_multi_vector_enabled(
     assert config.vector_config is not None
     conf = config.vector_config["vec"].vector_index_config
     assert isinstance(conf, _VectorIndexConfigHNSW)
-    if collection._connection._weaviate_version.is_lower_than(1, 29, 0):
-        assert conf.multi_vector is None
-    else:
-        assert conf.multi_vector is not None
+    assert conf.multi_vector is not None
 
 
 def test_config_multi_vector_disabled(
@@ -1952,10 +1882,6 @@ def test_config_multi_vector_disabled(
 def test_config_muvera_enabled(
     collection_factory: CollectionFactory,
 ) -> None:
-    dummy = collection_factory("dummy", ports=(8086, 50057))
-    if dummy._connection._weaviate_version.is_lower_than(1, 31, 0):
-        pytest.skip("Muvera is not supported in Weaviate versions lower than 1.31.0")
-
     collection = collection_factory(
         ports=(8086, 50057),
         properties=[Property(name="name", data_type=DataType.TEXT)],
@@ -1971,20 +1897,13 @@ def test_config_muvera_enabled(
     assert config.vector_config is not None
     conf = config.vector_config["vec"].vector_index_config
     assert isinstance(conf, _VectorIndexConfigHNSW)
-    if collection._connection._weaviate_version.is_lower_than(1, 31, 0):
-        assert conf.multi_vector is None
-    else:
-        assert conf.multi_vector is not None
-        assert conf.multi_vector.encoding is not None
+    assert conf.multi_vector is not None
+    assert conf.multi_vector.encoding is not None
 
 
 def test_config_muvera_disabled(
     collection_factory: CollectionFactory,
 ) -> None:
-    dummy = collection_factory("dummy", ports=(8086, 50057))
-    if dummy._connection._weaviate_version.is_lower_than(1, 29, 0):
-        pytest.skip("Multivector is not supported in Weaviate versions lower than 1.29.0")
-
     collection = collection_factory(
         ports=(8086, 50057),
         properties=[Property(name="name", data_type=DataType.TEXT)],
@@ -2015,10 +1934,6 @@ def test_config_add_vector(
     collection_factory: CollectionFactory,
     existing_vectors: Union[_VectorizerConfigCreate, List[_NamedVectorConfigCreate], None],
 ) -> None:
-    dummy = collection_factory("dummy")
-    if dummy._connection._weaviate_version.is_lower_than(1, 31, 0):
-        pytest.skip("Adding vectors is not supported in Weaviate versions lower than 1.31.0")
-
     collection = collection_factory(
         vectorizer_config=existing_vectors,
         properties=[Property(name="name", data_type=DataType.TEXT)],
@@ -2784,3 +2699,60 @@ def test_text_analyzer_roundtrip_from_dict(
         assert config == new
         assert config.to_dict() == new.to_dict()
         client.collections.delete(name)
+
+
+def _vector_config_without_index(
+    collection: Collection[Any, Any], vector_name: str, timeout: float = 30
+) -> Dict[str, _NamedVectorConfig]:
+    """Poll the collection config until `vector_name` no longer has an index.
+
+    The drop is applied asynchronously, a 200 from the endpoint only means that Weaviate accepted
+    the request. It then becomes visible in two steps: the vector first stays in the schema with a
+    `vector_index_config` of `_VectorIndexConfigNone`, and once the index is gone from disk the
+    entry is removed from the schema altogether. Both shapes must parse, so accept either.
+    """
+    start = time.time()
+    while True:
+        vector_config = collection.config.get().vector_config
+        assert vector_config is not None
+        if vector_name not in vector_config or isinstance(
+            vector_config[vector_name].vector_index_config, _VectorIndexConfigNone
+        ):
+            return vector_config
+        if time.time() - start > timeout:
+            pytest.fail(f"vector index of {vector_name} was not dropped within {timeout}s")
+        time.sleep(0.2)
+
+
+def test_delete_vector_index(collection_factory: CollectionFactory) -> None:
+    """Test that dropping the index of a named vector leaves the rest of the collection usable."""
+    collection_dummy = collection_factory("dummy")
+    if collection_dummy._connection._weaviate_version.is_lower_than(1, 39, 0):
+        pytest.skip("delete vector index not supported before 1.39.0")
+
+    collection = collection_factory(
+        properties=[Property(name="name", data_type=DataType.TEXT)],
+        vector_config=[
+            Configure.Vectors.self_provided(name="dropped"),
+            Configure.Vectors.self_provided(name="kept"),
+        ],
+    )
+    collection.data.insert(
+        properties={"name": "banana"},
+        vector={"dropped": [1, 2], "kept": [3, 4]},
+    )
+
+    config = collection.config.get()
+    assert config.vector_config is not None
+    assert not isinstance(
+        config.vector_config["dropped"].vector_index_config, _VectorIndexConfigNone
+    )
+
+    assert collection.config.delete_vector_index("dropped") is None
+
+    vector_config = _vector_config_without_index(collection, "dropped")
+    # vectors that were not dropped keep their index
+    assert not isinstance(vector_config["kept"].vector_index_config, _VectorIndexConfigNone)
+
+    # searching the vector that still has an index keeps working
+    assert len(collection.query.near_vector([3, 4], target_vector="kept").objects) == 1
