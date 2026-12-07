@@ -562,6 +562,9 @@ def test_multi_query_error_no_target_vector(collection_factory: CollectionFactor
 
     # throws an error in the server instead as implicit multi vector is understood now as using multi-vectors
     with pytest.raises(WeaviateQueryError):
+        collection.query.near_vector([[1.0, 0.0], [0.0, 1.0]])
+
+    with pytest.raises(WeaviateInvalidInputError):
         collection.query.near_vector([[1.0, 0.0], [1.0, 0.0, 0.0]])
 
     with pytest.raises(WeaviateInvalidInputError):
