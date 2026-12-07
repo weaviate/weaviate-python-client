@@ -1,4 +1,4 @@
-from typing import Dict, Generic, List, Optional
+from typing import Generic, Optional
 
 from httpx import Response
 
@@ -29,7 +29,7 @@ class _DebugExecutor(Generic[ConnectionType]):
         """
         path = f"/objects/{collection}/{str(uuid)}"
 
-        params: Dict[str, str] = {}
+        params: dict[str, str] = {}
         if consistency_level is not None:
             params["consistency"] = consistency_level.value
         if node_name is not None:
@@ -51,14 +51,14 @@ class _DebugExecutor(Generic[ConnectionType]):
             status_codes=_ExpectedStatusCodes(ok_in=[200, 404], error="get object"),
         )
 
-    def list_tasks(self) -> executor.Result[Dict[str, List[DistributedTask]]]:
+    def list_tasks(self) -> executor.Result[dict[str, list[DistributedTask]]]:
         """Use the REST API endpoint /tasks to list all distributed tasks currently active or available in the cluster.
 
         Distributed tasks are long-running background operations, such as reindexing, that are tracked
         across the cluster's nodes. The returned mapping is keyed by task namespace.
         """
 
-        def resp(response: Response) -> Dict[str, List[DistributedTask]]:
+        def resp(response: Response) -> dict[str, list[DistributedTask]]:
             return {
                 namespace: [DistributedTask(**task) for task in tasks]
                 for namespace, tasks in response.json().items()

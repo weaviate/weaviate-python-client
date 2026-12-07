@@ -1,4 +1,4 @@
-from typing import Dict, List, Optional
+from typing import Optional
 
 from weaviate.classes.config import ConsistencyLevel
 from weaviate.connect.v4 import ConnectionAsync
@@ -17,4 +17,4 @@ class _DebugAsync(_DebugExecutor[ConnectionAsync]):
         node_name: Optional[str] = None,
         tenant: Optional[str] = None,
     ) -> Optional[DebugRESTObject]: ...
-    async def list_tasks(self) -> Dict[str, List[DistributedTask]]: ...
+    async def list_tasks(self) -> dict[str, list[DistributedTask]]: ...

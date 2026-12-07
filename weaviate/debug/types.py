@@ -1,5 +1,5 @@
 from datetime import datetime
-from typing import Any, Dict, List, Optional
+from typing import Any, Optional
 
 from pydantic import BaseModel, Field, field_validator
 
@@ -10,11 +10,11 @@ class DebugRESTObject(BaseModel):
     collection: str = Field(..., alias="class")
     creation_time: datetime = Field(..., alias="creationTimeUnix")
     last_update_time: datetime = Field(..., alias="lastUpdateTimeUnix")
-    properties: Dict[str, Any] = Field(...)
+    properties: dict[str, Any] = Field(...)
     tenant: Optional[str] = Field(None)
     uuid: uuid_package.UUID = Field(..., alias="id")
     vector: Optional[list[float]] = Field(None)
-    vectors: Optional[Dict[str, list[float]]] = Field(None)
+    vectors: Optional[dict[str, list[float]]] = Field(None)
 
 
 class DistributedTaskUnit(BaseModel):
@@ -43,10 +43,10 @@ class DistributedTask(BaseModel):
     status: str = Field(...)
     started_at: datetime = Field(..., alias="startedAt")
     finished_at: Optional[datetime] = Field(None, alias="finishedAt")
-    finished_nodes: List[str] = Field(default_factory=list, alias="finishedNodes")
+    finished_nodes: list[str] = Field(default_factory=list, alias="finishedNodes")
     error: Optional[str] = Field(None)
-    payload: Optional[Dict[str, Any]] = Field(None)
-    units: Optional[List[DistributedTaskUnit]] = Field(None)
+    payload: Optional[dict[str, Any]] = Field(None)
+    units: Optional[list[DistributedTaskUnit]] = Field(None)
 
     # A nil slice of FinishedNodes serializes as JSON null, which Pydantic's default_factory does not intercept.
     @field_validator("finished_nodes", mode="before")
