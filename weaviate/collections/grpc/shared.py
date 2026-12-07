@@ -793,14 +793,14 @@ def _is_2d_vector(inputs: Any) -> TypeGuard[TwoDimensionalVectorType]:
     except TypeError:
         return False
     if __is_list_type(inputs):
-        return _is_1d_vector(inputs[0])
+        first = inputs[0]
+        return _is_1d_vector(first) or (__is_list_type(first) and len(first) == 0)
     return False
 
 
 def __is_list_type(inputs: Any) -> bool:
     try:
-        if len(inputs) == 0:
-            return False
+        len(inputs)
     except TypeError:
         return False
 
