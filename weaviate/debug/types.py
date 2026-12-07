@@ -1,7 +1,7 @@
 from datetime import datetime
 from typing import Any, Dict, List, Optional
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 
 from weaviate.types import uuid_package
 
@@ -30,7 +30,11 @@ class DistributedTaskUnit(BaseModel):
 
 
 class DistributedTask(BaseModel):
-    """Metadata about a distributed task running in the cluster."""
+    """Metadata about a distributed task running in the cluster.
+
+    `finished_nodes` is always a list of node names. It is empty when no nodes have
+    finished yet and on Weaviate 1.37+, where completion is tracked per unit in `units`.
+    """
 
     id: str = Field(...)  # noqa: A003
     version: int = Field(...)
@@ -41,3 +45,10 @@ class DistributedTask(BaseModel):
     error: Optional[str] = Field(None)
     payload: Optional[Dict[str, Any]] = Field(None)
     units: Optional[List[DistributedTaskUnit]] = Field(None)
+
+    # Weaviate's Go model tags FinishedNodes without omitempty, so a nil slice
+    # serializes as JSON null, which Pydantic's default_factory does not intercept.
+    @field_validator("finished_nodes", mode="before")
+    @classmethod
+    def _normalize_finished_nodes(cls, value: Any) -> Any:
+        return [] if value is None else value
