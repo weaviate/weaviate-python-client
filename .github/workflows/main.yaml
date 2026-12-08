@@ -97,13 +97,7 @@ jobs:
           cache: 'pip' # caching pip dependencies
       - run: pip install -r requirements-test.txt -r requirements-devel.txt
       - name: Run unittests
-        run: pytest --cov -v --cov-report=term-missing --cov=weaviate --cov-report xml:coverage-${{ matrix.folder }}.xml ${{ matrix.folder }}
-      - name: Archive code coverage results
-        if: matrix.version == '3.11' && (github.ref_name != 'main')
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
-        with:
-          name: coverage-report-${{ matrix.folder }}
-          path: coverage-${{ matrix.folder }}.xml
+        run: pytest --cov -v --cov-report=term-missing --cov=weaviate ${{ matrix.folder }}
 
   pyodide-e2e:
     name: Run Pyodide (WASM) Unit + e2e Tests
@@ -219,13 +213,7 @@ jobs:
           pip install .
       - name: Run integration tests
         if: ${{ !github.event.pull_request.head.repo.fork }}
-        run: pytest -v --cov --cov-report=term-missing --cov=weaviate --cov-report xml:coverage-integration-embedded.xml integration_embedded
-      - name: Archive code coverage results
-        if: matrix.version == '3.11' && (github.ref_name != 'main') && !github.event.pull_request.head.repo.fork
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
-        with:
-          name: coverage-report-integration-embedded
-          path: coverage-integration-embedded.xml
+        run: pytest -v --cov --cov-report=term-missing --cov=weaviate integration_embedded
 
   integration-tests:
     name: Run Integration Tests
@@ -279,16 +267,10 @@ jobs:
           OKTA_CLIENT_SECRET: ${{ secrets.OKTA_CLIENT_SECRET }}
           OKTA_DUMMY_CI_PW: ${{ secrets.OKTA_DUMMY_CI_PW }}
 #          OPENAI_APIKEY: ${{ secrets.OPENAI_APIKEY }}  disabled until we have a working key
-        run: pytest -n auto --dist loadgroup -v --cov --cov-report=term-missing --cov=weaviate --cov-report xml:coverage-integration.xml integration
+        run: pytest -n auto --dist loadgroup -v --cov --cov-report=term-missing --cov=weaviate integration
       - name: Run integration tests without auth secrets (for forks)
         if: ${{ github.event.pull_request.head.repo.fork || github.triggering_actor == 'dependabot[bot]' }}
-        run: pytest -n auto --dist loadgroup -v --cov --cov-report=term-missing --cov=weaviate --cov-report xml:coverage-integration.xml integration
-      - name: Archive code coverage results
-        if: matrix.versions.py == '3.11' && (github.ref_name != 'main')
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
-        with:
-          name: coverage-report-integration
-          path: coverage-integration.xml
+        run: pytest -n auto --dist loadgroup -v --cov --cov-report=term-missing --cov=weaviate integration
       - name: stop weaviate
         run: /bin/bash ci/stop_weaviate.sh ${{ matrix.versions.weaviate }}
 
@@ -335,37 +317,6 @@ jobs:
         run: ./journey_tests/run.sh
       - name: stop weaviate
         run: /bin/bash ci/stop_weaviate.sh ${{ matrix.versions.weaviate }}
-
-  Codecov:
-    needs: [Unit-Tests, Integration-Tests]
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    if: github.ref_name != 'main' && !github.event.pull_request.head.repo.fork
-    steps:
-      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6
-      - name: Download coverage artifacts mock
-        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8
-        with:
-          name: coverage-report-mock_tests
-      - name: Download coverage artifacts unit
-        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8
-        with:
-          name: coverage-report-test
-      - name: Download coverage integration
-        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8
-        with:
-          name: coverage-report-integration
-      - name: Download coverage integration embedded
-        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8
-        with:
-          name: coverage-report-integration-embedded
-      - name: Codecov
-        uses: codecov/codecov-action@b9fd7d16f6d7d1b5d2bec1a2887e65ceed900238 # v4
-        with:
-          fail_ci_if_error: true
-          files: ./coverage-integration.xml, ./coverage-integration-embedded.xml, ./coverage-test.xml, ./coverage-mock_tests.xml
-          verbose: true
-          token: ${{ secrets.CODECOV_TOKEN }}
 
   build-package:
     name: Build package
