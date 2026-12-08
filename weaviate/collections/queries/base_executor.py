@@ -624,7 +624,7 @@ class _BaseExecutor(Generic[ConnectionType]):
                         "return_metadata",
                         return_metadata,
                     ),
-                    _ValidateArgument([bool, str, Sequence], "include_vector", include_vector),
+                    _ValidateArgument([bool, str, Sequence[str]], "include_vector", include_vector),
                 ]
             )
         if return_metadata is None:

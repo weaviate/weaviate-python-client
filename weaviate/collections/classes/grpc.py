@@ -140,6 +140,10 @@ class _MetadataQuery:
     def from_public(
         cls, public: Optional[MetadataQuery], include_vector: INCLUDE_VECTOR
     ) -> "_MetadataQuery":
+        if isinstance(include_vector, str):
+            include_vector = [include_vector]
+        elif not isinstance(include_vector, (bool, list)):
+            include_vector = list(include_vector)
         return (
             cls(
                 vector=include_vector if isinstance(include_vector, bool) else False,
