@@ -27,6 +27,7 @@ from weaviate.collections.classes.config import (
     ReplicationConfig,
     ReplicationDeletionStrategy,
     ShardingConfig,
+    ShardStatus,
     StopwordsConfig,
     StopwordsPreset,
     VectorDistances,
@@ -71,10 +72,45 @@ def test_insufficient_permissions(
     weaviate_mock.check_assertions()
 
 
-def test_old_version(ready_mock: HTTPServer, start_grpc_server: grpc.Server) -> None:
-    ready_mock.expect_request("/v1/meta").respond_with_json({"version": "1.23.4"})
-    with pytest.raises(WeaviateStartUpError):
-        weaviate.connect_to_local(port=MOCK_PORT, host=MOCK_IP, skip_init_checks=True)
+@pytest.mark.parametrize("version,supported", [("1.31.0", False), ("1.32.0", True)])
+def test_min_version(
+    ready_mock: HTTPServer, start_grpc_server: grpc.Server, version: str, supported: bool
+) -> None:
+    ready_mock.expect_request("/v1/meta").respond_with_json({"version": version})
+    if supported:
+        client = weaviate.connect_to_local(
+            port=MOCK_PORT, host=MOCK_IP, grpc_port=MOCK_PORT_GRPC, skip_init_checks=True
+        )
+        assert client.is_connected()
+        client.close()
+    else:
+        with pytest.raises(WeaviateStartUpError) as e:
+            weaviate.connect_to_local(
+                port=MOCK_PORT, host=MOCK_IP, grpc_port=MOCK_PORT_GRPC, skip_init_checks=True
+            )
+        assert "1.32.0 or higher" in e.value.message
+    ready_mock.check_assertions()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("version,supported", [("1.31.0", False), ("1.32.0", True)])
+async def test_min_version_async(
+    ready_mock: HTTPServer, start_grpc_server: grpc.Server, version: str, supported: bool
+) -> None:
+    ready_mock.expect_request("/v1/meta").respond_with_json({"version": version})
+    client = weaviate.use_async_with_local(
+        port=MOCK_PORT, host=MOCK_IP, grpc_port=MOCK_PORT_GRPC, skip_init_checks=True
+    )
+    try:
+        if supported:
+            await client.connect()
+            assert client.is_connected()
+        else:
+            with pytest.raises(WeaviateStartUpError) as e:
+                await client.connect()
+            assert "1.32.0 or higher" in e.value.message
+    finally:
+        await client.close()
     ready_mock.check_assertions()
 
 
@@ -608,6 +644,36 @@ def test_delete_vector_index(weaviate_mock: HTTPServer) -> None:
 
         with pytest.raises(weaviate.exceptions.WeaviateInvalidInputError):
             client.collections.use("test").config.delete_vector_index(42)  # type: ignore[arg-type]
+
+
+def test_get_shards_parses_all_statuses(weaviate_mock: HTTPServer) -> None:
+    weaviate_mock.expect_request("/v1/schema/Test/shards", method="GET").respond_with_json(
+        response_json=[
+            {
+                "name": "shard1",
+                "status": "UNAVAILABLE",
+                "vectorQueueSize": 0,
+                "per_node_status": {"node1": "READY", "node2": "UNAVAILABLE"},
+            },
+            {"name": "shard2", "status": "RECOVERING", "vectorQueueSize": 3},
+        ],
+        status=200,
+    )
+
+    with weaviate.connect_to_local(
+        port=MOCK_PORT, host=MOCK_IP, grpc_port=MOCK_PORT_GRPC, skip_init_checks=True
+    ) as client:
+        shards = client.collections.use("test").config.get_shards()
+
+    assert shards == [
+        ShardStatus(
+            name="shard1",
+            status="UNAVAILABLE",
+            vector_queue_size=0,
+            per_node_status={"node1": "READY", "node2": "UNAVAILABLE"},
+        ),
+        ShardStatus(name="shard2", status="RECOVERING", vector_queue_size=3, per_node_status=None),
+    ]
 
 
 def test_create_from_dict_skips_dropped_vectors(weaviate_mock: HTTPServer) -> None:

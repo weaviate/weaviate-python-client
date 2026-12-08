@@ -1,11 +1,39 @@
+from datetime import timedelta
+from typing import Callable, Optional, Union
+
 import pytest
 
 from test.collection.schema import multi_vector_schema
 from weaviate.collections.classes.config import (
+    ObjectTTLConfigUpdate,
     Reconfigure,
+    RerankerProvider,
     _CollectionConfigUpdate,
 )
 from weaviate.exceptions import WeaviateInvalidInputError
+
+
+@pytest.mark.parametrize(
+    "offset,expected",
+    [(None, None), (0, 0), (timedelta(seconds=120), 120)],
+)
+def test_object_ttl_update_offset(
+    offset: Optional[Union[int, timedelta]], expected: Optional[int]
+) -> None:
+    update = Reconfigure.ObjectTTL.delete_by_date_property(
+        filter_expired_objects=True, ttl_offset=offset
+    )
+    assert update.defaultTtl == expected
+    merged = update.merge_with_existing(
+        {
+            "enabled": True,
+            "deleteOn": "expiresAt",
+            "defaultTtl": 3600,
+            "filterExpiredObjects": False,
+        }
+    )
+    assert merged["defaultTtl"] == (3600 if expected is None else expected)
+    assert merged["filterExpiredObjects"] is True
 
 
 @pytest.mark.parametrize(
@@ -160,6 +188,55 @@ def test_replication_async_config_reset_all_fields() -> None:
     )
     result = update.merge_with_existing(schema)
     assert result["asyncConfig"] == {}
+
+
+@pytest.mark.parametrize(
+    "stored,update,expected",
+    [
+        (
+            {
+                "enabled": True,
+                "deleteOn": "expiresAt",
+                "defaultTtl": 3600,
+                "filterExpiredObjects": False,
+            },
+            ObjectTTLConfigUpdate(enabled=True, filterExpiredObjects=True),
+            {
+                "enabled": True,
+                "deleteOn": "expiresAt",
+                "defaultTtl": 3600,
+                "filterExpiredObjects": True,
+            },
+        ),
+        (
+            None,
+            Reconfigure.ObjectTTL.delete_by_update_time(time_to_live=3600),
+            {"enabled": True, "deleteOn": "_lastUpdateTimeUnix", "defaultTtl": 3600},
+        ),
+        (
+            {
+                "enabled": True,
+                "deleteOn": "expiresAt",
+                "defaultTtl": 3600,
+                "filterExpiredObjects": False,
+            },
+            Reconfigure.ObjectTTL.disable(),
+            {
+                "enabled": False,
+                "deleteOn": "expiresAt",
+                "defaultTtl": 3600,
+                "filterExpiredObjects": False,
+            },
+        ),
+    ],
+)
+def test_object_ttl_update_merges_into_objectTtlConfig(
+    stored: Optional[dict], update: ObjectTTLConfigUpdate, expected: dict
+) -> None:
+    schema = {"class": "Test"} if stored is None else {"class": "Test", "objectTtlConfig": stored}
+    merged = _CollectionConfigUpdate(object_ttl_config=update).merge_with_existing(schema)
+    assert "objectTTLConfig" not in merged
+    assert merged["objectTtlConfig"] == expected
 
 
 def _hfresh_schema(rescore_limit: int = 20) -> dict:
@@ -344,3 +421,55 @@ def test_updating_with_same_vector_index_type_still_works() -> None:
     ).merge_with_existing(multi_vector_schema())
     assert named["vectorConfig"]["boi"]["vectorIndexType"] == "hnsw"
     assert named["vectorConfig"]["boi"]["vectorIndexConfig"]["ef"] == 128
+
+
+def test_updating_rq_rescore_factor() -> None:
+    schema = _hfresh_schema()
+    update = _CollectionConfigUpdate(
+        vector_config=Reconfigure.Vectors.update(
+            name="boi",
+            vector_index_config=Reconfigure.VectorIndex.hfresh(
+                quantizer=Reconfigure.VectorIndex.Quantizer.rq(rescore_factor=3.5)
+            ),
+        )
+    )
+
+    new_schema = update.merge_with_existing(schema)
+
+    rq = new_schema["vectorConfig"]["boi"]["vectorIndexConfig"]["rq"]
+    assert rq["rescoreFactor"] == 3.5
+    assert rq["rescoreLimit"] == 20
+
+
+DECISION_RERANKERS = [
+    (Reconfigure.Reranker.typesafeai, "reranker-typesafeai"),
+    (Reconfigure.Reranker.openai, "reranker-openai"),
+]
+
+
+@pytest.mark.parametrize("factory,module", DECISION_RERANKERS)
+def test_reranker_update_replaces_existing_reranker(
+    factory: Callable[[], RerankerProvider], module: str
+) -> None:
+    update = _CollectionConfigUpdate(reranker_config=factory())
+    merged = update.merge_with_existing({"moduleConfig": {"reranker-cohere": {"model": "m"}}})
+    assert merged["moduleConfig"] == {module: {}}
+
+
+@pytest.mark.parametrize("factory,module", DECISION_RERANKERS)
+def test_reranker_update_without_existing_module_config(
+    factory: Callable[[], RerankerProvider], module: str
+) -> None:
+    update = _CollectionConfigUpdate(reranker_config=factory())
+    assert update.merge_with_existing({})["moduleConfig"] == {module: {}}
+
+
+@pytest.mark.parametrize("factory,module", DECISION_RERANKERS)
+def test_reranker_update_keeps_generative_module(
+    factory: Callable[[], RerankerProvider], module: str
+) -> None:
+    update = _CollectionConfigUpdate(reranker_config=factory())
+    merged = update.merge_with_existing(
+        {"moduleConfig": {"generative-openai": {"model": "m"}, "reranker-cohere": {"model": "r"}}}
+    )
+    assert merged["moduleConfig"] == {"generative-openai": {"model": "m"}, module: {}}

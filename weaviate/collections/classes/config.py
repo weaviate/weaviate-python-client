@@ -84,7 +84,7 @@ from weaviate.collections.classes.config_vectors import (
 )
 from weaviate.exceptions import WeaviateInsertInvalidPropertyError, WeaviateInvalidInputError
 from weaviate.str_enum import BaseEnum
-from weaviate.util import _capitalize_first_letter, docstring_deprecated
+from weaviate.util import _capitalize_first_letter
 from weaviate.warnings import _Warnings
 
 # BC for direct imports
@@ -267,6 +267,8 @@ class Rerankers(str, BaseEnum):
         VOYAGEAI: Weaviate module backed by VoyageAI reranking models.
         JINAAI: Weaviate module backed by JinaAI reranking models.
         NVIDIA: Weaviate module backed by NVIDIA reranking models.
+        TYPESAFEAI: Weaviate module backed by TypeSafe AI decision models.
+        OPENAI: Weaviate module backed by OpenAI decision models.
     """
 
     NONE = "none"
@@ -276,6 +278,8 @@ class Rerankers(str, BaseEnum):
     VOYAGEAI = "reranker-voyageai"
     JINAAI = "reranker-jinaai"
     NVIDIA = "reranker-nvidia"
+    TYPESAFEAI = "reranker-typesafeai"
+    OPENAI = "reranker-openai"
 
 
 class StopwordsPreset(str, BaseEnum):
@@ -735,6 +739,34 @@ class _RerankerNvidiaConfig(RerankerProvider):
         return ret_dict
 
 
+class _RerankerTypeSafeAIConfig(RerankerProvider):
+    reranker: Union[Rerankers, _EnumLikeStr] = Field(
+        default=Rerankers.TYPESAFEAI, frozen=True, exclude=True
+    )
+    model: Optional[str] = Field(default=None)
+    baseURL: Optional[AnyHttpUrl]
+
+    def _to_dict(self) -> Dict[str, Any]:
+        ret_dict = super()._to_dict()
+        if self.baseURL is not None:
+            ret_dict["baseURL"] = self.baseURL.unicode_string()
+        return ret_dict
+
+
+class _RerankerOpenAIConfig(RerankerProvider):
+    reranker: Union[Rerankers, _EnumLikeStr] = Field(
+        default=Rerankers.OPENAI, frozen=True, exclude=True
+    )
+    model: Optional[str] = Field(default=None)
+    baseURL: Optional[AnyHttpUrl]
+
+    def _to_dict(self) -> Dict[str, Any]:
+        ret_dict = super()._to_dict()
+        if self.baseURL is not None:
+            ret_dict["baseURL"] = self.baseURL.unicode_string()
+        return ret_dict
+
+
 RerankerContextualAIModel = Literal[
     "ctxl-rerank-v2-instruct-multilingual",
     "ctxl-rerank-v2-instruct-multilingual-mini",
@@ -1168,56 +1200,6 @@ class _Generative:
         )
 
     @staticmethod
-    @docstring_deprecated(
-        deprecated_in="4.9.0",
-        details="""
-This method is deprecated and will be removed in Q2 '25. Please use :meth:`~weaviate.collections.classes.config._Generative.google` instead.
-""",
-    )
-    @typing_deprecated(
-        "This method is deprecated and will be removed in Q2 '25. Please use `google` instead."
-    )
-    def palm(
-        project_id: str,
-        api_endpoint: Optional[str] = None,
-        max_output_tokens: Optional[int] = None,
-        model_id: Optional[str] = None,
-        temperature: Optional[float] = None,
-        top_k: Optional[int] = None,
-        top_p: Optional[float] = None,
-    ) -> GenerativeProvider:
-        """Create a `_GenerativePaLMConfig` object for use when performing AI generation using the `generative-palm` module.
-
-        See the [documentation](https://weaviate.io/developers/weaviate/modules/reader-generator-modules/generative-palm)
-        for detailed usage.
-
-        Args:
-            project_id: The PalM project ID to use.
-            api_endpoint: The API endpoint to use without a leading scheme such as `http://`. Defaults to `None`, which uses the server-defined default
-            max_output_tokens: The maximum number of tokens to generate. Defaults to `None`, which uses the server-defined default
-            model_id: The model ID to use. Defaults to `None`, which uses the server-defined default
-            temperature: The temperature to use. Defaults to `None`, which uses the server-defined default
-            top_k: The top K to use. Defaults to `None`, which uses the server-defined default
-            top_p: The top P to use. Defaults to `None`, which uses the server-defined default
-        """
-        _Warnings.palm_to_google_gen()
-        return _GenerativeGoogleConfig(
-            apiEndpoint=api_endpoint,
-            region=None,
-            location=None,
-            maxOutputTokens=max_output_tokens,
-            modelId=model_id,
-            projectId=project_id,
-            endpointId=None,
-            temperature=temperature,
-            topK=top_k,
-            topP=top_p,
-            stopSequences=None,
-            frequencyPenalty=None,
-            presencePenalty=None,
-        )
-
-    @staticmethod
     @typing_deprecated(
         "`google()`  is deprecated and will be removed after Q3 '26. Use a service-specific method instead, such as `google_vertex` or `google_gemini`."
     )
@@ -1592,6 +1574,38 @@ class _Reranker:
         return _RerankerNvidiaConfig(model=model, baseURL=base_url)
 
     @staticmethod
+    def typesafeai(
+        model: Optional[str] = None,
+        base_url: Optional[AnyHttpUrl] = None,
+    ) -> RerankerProvider:
+        """Create a `_RerankerTypeSafeAIConfig` object for use when reranking using the `reranker-typesafeai` module.
+
+        The rerank query is a condition that the model judges about each object, for example
+        "The customer is about to churn". `rerank_score` is the probability that the condition holds.
+
+        Args:
+            model: The model to use. Defaults to `None`, which uses the server-defined default (`jev-latest`).
+            base_url: The host to send the reranker requests to, without a path: the server appends `/v1/systemone`. Defaults to `None`, which uses the server-defined default (`https://api.typesafe.ai`).
+        """
+        return _RerankerTypeSafeAIConfig(model=model, baseURL=base_url)
+
+    @staticmethod
+    def openai(
+        model: Optional[str] = None,
+        base_url: Optional[AnyHttpUrl] = None,
+    ) -> RerankerProvider:
+        """Create a `_RerankerOpenAIConfig` object for use when reranking using the `reranker-openai` module.
+
+        The rerank query is a condition that the model judges about each object, for example
+        "The customer is about to churn". `rerank_score` is the probability that the condition holds.
+
+        Args:
+            model: The model to use. Defaults to `None`, which uses the server-defined default (`gpt-6-luna`).
+            base_url: The host to send the reranker requests to, without a path: the server appends `/v1/decisions`, so a URL ending in `/v1` fails. Defaults to `None`, which uses the server-defined default (`https://api.openai.com`).
+        """
+        return _RerankerOpenAIConfig(model=model, baseURL=base_url)
+
+    @staticmethod
     def contextualai(
         model: Optional[str] = None,
         instruction: Optional[str] = None,
@@ -1616,7 +1630,7 @@ class _CollectionConfigUpdate(_ConfigUpdateModel):
     invertedIndexConfig: Optional[InvertedIndexConfigUpdate] = Field(
         default=None, alias="inverted_index_config"
     )
-    objectTTLConfig: Optional[ObjectTTLConfigUpdate] = Field(
+    objectTtlConfig: Optional[ObjectTTLConfigUpdate] = Field(
         default=None, alias="object_ttl_config"
     )
     replicationConfig: Optional[ReplicationConfigUpdate] = Field(
@@ -1761,9 +1775,9 @@ class _CollectionConfigUpdate(_ConfigUpdateModel):
             schema["multiTenancyConfig"] = self.multiTenancyConfig.merge_with_existing(
                 schema["multiTenancyConfig"]
             )
-        if self.objectTTLConfig is not None:
-            schema["objectTTLConfig"] = self.objectTTLConfig.merge_with_existing(
-                schema.get("objectTTLConfig", {})
+        if self.objectTtlConfig is not None:
+            schema["objectTtlConfig"] = self.objectTtlConfig.merge_with_existing(
+                schema.get("objectTtlConfig", {})
             )
         if self.vectorIndexConfig is not None:
             self.__check_vector_index_type(self.vectorIndexConfig, schema.get("vectorIndexType"))
@@ -2094,6 +2108,8 @@ class _PQConfig(_ConfigBase):
     centroids: int
     training_limit: int
     encoder: PQEncoderConfig
+    rescore_limit: Optional[int]
+    rescore_factor: Optional[float]
 
     @property
     def bit_compression(self) -> bool:
@@ -2108,11 +2124,13 @@ PQConfig = _PQConfig
 class _BQConfig(_ConfigBase):
     cache: Optional[bool]
     rescore_limit: int
+    rescore_factor: Optional[float]
 
 
 @dataclass
 class _SQConfig(_ConfigBase):
     rescore_limit: int
+    rescore_factor: Optional[float]
     training_limit: int
 
 
@@ -2121,6 +2139,7 @@ class _RQConfig(_ConfigBase):
     cache: Optional[bool]
     bits: Optional[int]
     rescore_limit: int
+    rescore_factor: Optional[float]
     centering: Optional[bool]
     training_limit: Optional[int]
 
@@ -2165,6 +2184,11 @@ class _VectorIndexConfig(_ConfigBase):
             out["sq"] = {**out.pop("quantizer"), "enabled": True}
         elif isinstance(self.quantizer, _RQConfig):
             out["rq"] = {**out.pop("quantizer"), "enabled": True}
+        if self.multi_vector is not None:
+            multi_vector = out.pop("multiVector")
+            out["multivector"] = {"enabled": True, "aggregation": multi_vector["aggregation"]}
+            if "encoding" in multi_vector:
+                out["multivector"]["muvera"] = multi_vector["encoding"]
         return out
 
 
@@ -2435,7 +2459,16 @@ class _CollectionConfigSimple(_ConfigBase):
 
 CollectionConfigSimple = _CollectionConfigSimple
 
-ShardTypes = Literal["READONLY", "READY", "INDEXING"]
+ShardTypes = Literal[
+    "READONLY",
+    "READY",
+    "INDEXING",
+    "LOADING",
+    "LAZY_LOADING",
+    "SHUTDOWN",
+    "UNAVAILABLE",
+    "RECOVERING",
+]
 
 
 @dataclass
@@ -2443,7 +2476,7 @@ class _ShardStatus:
     name: str
     status: ShardTypes
     vector_queue_size: int
-    per_node_status: Optional[Dict[str, str]]
+    per_node_status: Optional[Dict[str, ShardTypes]]
 
 
 ShardStatus = _ShardStatus
@@ -2502,11 +2535,13 @@ class Property(_ConfigCreateModel):
         index_searchable: Whether the property should be searchable in the inverted index.
         nested_properties: nested properties for data type OBJECT and OBJECT_ARRAY`.
         skip_vectorization: Whether to skip vectorization of the property. Defaults to `False`.
+            Only applies with the legacy `vectorizer_config`. For `vector_config`, use `source_properties` instead.
         text_analyzer: Text analysis options for the property. Configures ASCII folding
             behavior for text and text[] properties using an inverted index. Immutable
             after the property is created.
         tokenization: The tokenization method to use for the inverted index. Defaults to `None`.
         vectorize_property_name: Whether to vectorize the property name. Defaults to `True`.
+            Only applies with the legacy `vectorizer_config`.
     """
 
     name: str
@@ -2796,6 +2831,7 @@ class _CollectionConfigCreate(_ConfigCreateModel):
     ) -> None:
         if props is None:
             return
+        self.__warn_vectorization_flags_ignored(props)
         existing_props = ret_dict.get("properties", [])
         existing_props.extend(
             [
@@ -2816,6 +2852,24 @@ class _CollectionConfigCreate(_ConfigCreateModel):
             ]
         )
         ret_dict["properties"] = existing_props
+
+    def __warn_vectorization_flags_ignored(
+        self, props: Sequence[Union[Property, ReferencePropertyBase]]
+    ) -> None:
+        # TODO - consider removing when legacy vectoriser removal done
+        # The property flags are only mapped into moduleConfig for vectorizer_config.
+        if self.vectorConfig is None:
+            return
+        vector_configs = (
+            [self.vectorConfig]
+            if isinstance(self.vectorConfig, VectorConfigCreate)
+            else self.vectorConfig
+        )
+        if all(conf.vectorizer.vectorizer == Vectorizers.NONE for conf in vector_configs):
+            return
+        for prop in props:
+            if isinstance(prop, Property) and "skip_vectorization" in prop.model_fields_set:
+                _Warnings.skip_vectorization_ignored_with_vector_config(prop.name)
 
 
 class _Replication:
@@ -3099,6 +3153,8 @@ class _VectorIndexQuantizerUpdate:
         segments: Optional[int] = None,
         training_limit: Optional[int] = None,
         enabled: bool = True,
+        rescore_limit: Optional[int] = None,
+        rescore_factor: Optional[float] = None,
     ) -> _PQConfigUpdate:
         """Create a `_PQConfigUpdate` object to be used when updating the product quantization (PQ) configuration of Weaviate.
 
@@ -3120,10 +3176,16 @@ class _VectorIndexQuantizerUpdate:
                 if encoder_type is not None or encoder_distribution is not None
                 else None
             ),
+            rescoreLimit=rescore_limit,
+            rescoreFactor=rescore_factor,
         )
 
     @staticmethod
-    def bq(rescore_limit: Optional[int] = None, enabled: bool = True) -> _BQConfigUpdate:
+    def bq(
+        rescore_limit: Optional[int] = None,
+        enabled: bool = True,
+        rescore_factor: Optional[float] = None,
+    ) -> _BQConfigUpdate:
         """Create a `_BQConfigUpdate` object to be used when updating the binary quantization (BQ) configuration of Weaviate.
 
         Use this method when defining the `quantizer` argument in the `vector_index` configuration in `collection.update()`.
@@ -3131,13 +3193,16 @@ class _VectorIndexQuantizerUpdate:
         Args:
             See [the docs](https://weaviate.io/developers/weaviate/concepts/vector-index#hnsw-with-compression) for a more detailed view!
         """  # noqa: D417 (missing argument descriptions in the docstring)
-        return _BQConfigUpdate(rescoreLimit=rescore_limit, enabled=enabled)
+        return _BQConfigUpdate(
+            rescoreLimit=rescore_limit, rescoreFactor=rescore_factor, enabled=enabled
+        )
 
     @staticmethod
     def sq(
         rescore_limit: Optional[int] = None,
         training_limit: Optional[int] = None,
         enabled: bool = True,
+        rescore_factor: Optional[float] = None,
     ) -> _SQConfigUpdate:
         """Create a `_SQConfigUpdate` object to be used when updating the scalar quantization (SQ) configuration of Weaviate.
 
@@ -3147,7 +3212,10 @@ class _VectorIndexQuantizerUpdate:
             See [the docs](https://weaviate.io/developers/weaviate/concepts/vector-index#hnsw-with-compression) for a more detailed view!
         """  # noqa: D417 (missing argument descriptions in the docstring)
         return _SQConfigUpdate(
-            enabled=enabled, rescoreLimit=rescore_limit, trainingLimit=training_limit
+            enabled=enabled,
+            rescoreLimit=rescore_limit,
+            rescoreFactor=rescore_factor,
+            trainingLimit=training_limit,
         )
 
     @staticmethod
@@ -3157,6 +3225,7 @@ class _VectorIndexQuantizerUpdate:
         bits: Optional[int] = None,
         centering: Optional[bool] = None,
         training_limit: Optional[int] = None,
+        rescore_factor: Optional[float] = None,
     ) -> _RQConfigUpdate:
         """Create a `_RQConfigUpdate` object to be used when updating the Rotational quantization (RQ) configuration of Weaviate.
 
@@ -3168,6 +3237,7 @@ class _VectorIndexQuantizerUpdate:
         return _RQConfigUpdate(
             enabled=enabled,
             rescoreLimit=rescore_limit,
+            rescoreFactor=rescore_factor,
             bits=bits,
             centering=centering,
             trainingLimit=training_limit,
