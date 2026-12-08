@@ -140,7 +140,7 @@ Keep these points in mind:
 
 ## Compatibility
 
-This client works with Weaviate 1.32.0 and later. It raises an error when you connect to an older server. To check which Weaviate versions a client release supports, see the [version table](https://docs.weaviate.io/weaviate/client-libraries/python#releases) in the docs.
+To check which Weaviate versions a client release supports, see the [version table](https://docs.weaviate.io/weaviate/client-libraries/python#releases) in the docs.
 
 ## Migrating from an older version
 
