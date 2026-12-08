@@ -140,8 +140,6 @@ class _MetadataQuery:
     def from_public(
         cls, public: Optional[MetadataQuery], include_vector: INCLUDE_VECTOR
     ) -> "_MetadataQuery":
-        # The branches below test only for `bool` and `list`, so a bare `str` or any other sequence
-        # of names would otherwise request no vector at all and the caller would get none back.
         if isinstance(include_vector, str):
             include_vector = [include_vector]
         elif not isinstance(include_vector, (bool, list)):
