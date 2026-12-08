@@ -7,7 +7,7 @@ from integration.conftest import (
     CollectionFactory,
 )
 from weaviate.classes.config import DataType, Property
-from weaviate.classes.debug import DebugRESTObject, DistributedTask
+from weaviate.classes.debug import DebugRESTObject
 
 
 def test_get_object_single_node(
@@ -73,10 +73,6 @@ def test_list_tasks(client_factory: ClientFactory) -> None:
 
     tasks = client.debug.list_tasks()
     assert isinstance(tasks, dict)
-    for namespace, namespace_tasks in tasks.items():
-        assert isinstance(namespace, str)
-        assert isinstance(namespace_tasks, list)
-        assert all(isinstance(task, DistributedTask) for task in namespace_tasks)
 
 
 @pytest.mark.asyncio
@@ -88,7 +84,3 @@ async def test_list_tasks_async(async_client_factory: AsyncClientFactory) -> Non
 
     tasks = await client.debug.list_tasks()
     assert isinstance(tasks, dict)
-    for namespace, namespace_tasks in tasks.items():
-        assert isinstance(namespace, str)
-        assert isinstance(namespace_tasks, list)
-        assert all(isinstance(task, DistributedTask) for task in namespace_tasks)

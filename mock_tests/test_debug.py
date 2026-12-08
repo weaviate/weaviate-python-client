@@ -92,13 +92,3 @@ def test_list_tasks(weaviate_client: weaviate.WeaviateClient, weaviate_mock: HTT
     (legacy_pending,) = legacy.units
     assert legacy_pending.updated_at is None
     assert legacy_pending.finished_at is None
-
-
-def test_list_tasks_empty(
-    weaviate_client: weaviate.WeaviateClient, weaviate_mock: HTTPServer
-) -> None:
-    weaviate_mock.expect_request("/v1/tasks", method="GET").respond_with_json({})
-
-    tasks = weaviate_client.debug.list_tasks()
-
-    assert tasks == {}

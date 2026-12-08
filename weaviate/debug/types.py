@@ -56,7 +56,7 @@ class DistributedTask(BaseModel):
     payload: Optional[dict[str, Any]] = Field(None)
     units: Optional[list[DistributedTaskUnit]] = Field(None)
 
-    # A nil slice of FinishedNodes serializes as JSON null, which Pydantic's default_factory does not intercept.
+    # Coerce JSON null to []; default_factory only applies when the key is omitted.
     @field_validator("finished_nodes", mode="before")
     @classmethod
     def _normalize_finished_nodes(cls, value: Any) -> Any:
