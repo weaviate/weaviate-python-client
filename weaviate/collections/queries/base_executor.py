@@ -154,11 +154,11 @@ class _BaseExecutor(Generic[ConnectionType]):
         ):
             return {}
 
-        if len(add_props.vector_bytes) > 0:
-            vec = _ByteOps.decode_float32s(add_props.vector_bytes)
-            return {"default": vec}
-
         vecs: Dict[str, Union[List[float], List[List[float]]]] = {}
+        # a legacy vector and named vectors (added with config.add_vector()) can coexist
+        if len(add_props.vector_bytes) > 0:
+            vecs["default"] = _ByteOps.decode_float32s(add_props.vector_bytes)
+
         for vec in add_props.vectors:
             if vec.type == base_pb2.Vectors.VECTOR_TYPE_SINGLE_FP32:
                 vecs[vec.name] = _Unpack.single(vec.vector_bytes)
