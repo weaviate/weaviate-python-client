@@ -14,6 +14,7 @@ from mock_tests.conftest import (
     MOCK_IP,
     MOCK_PORT,
     MOCK_PORT_GRPC,
+    MOCK_SERVER_CONNECTION_PARAMS,
     MockMetadataCaptureWeaviateService,
     MockRetriesWeaviateService,
 )
@@ -44,6 +45,7 @@ from weaviate.exceptions import (
     WeaviateStartUpError,
     WeaviateUnsupportedFeatureError,
 )
+from weaviate.proto.v1 import aggregate_pb2, weaviate_pb2_grpc
 
 ACCESS_TOKEN = "HELLO!IamAnAccessToken"
 REFRESH_TOKEN = "UseMeToRefreshYourAccessToken"
@@ -112,6 +114,47 @@ async def test_min_version_async(
     finally:
         await client.close()
     ready_mock.check_assertions()
+
+
+@pytest.mark.parametrize(
+    "version,alpha,use_alpha_param",
+    [("1.36.7", None, True), ("1.36.7", 0.0, True), ("1.36.6", None, False)],
+    ids=["omitted-alpha", "explicit-zero", "legacy-default"],
+)
+def test_aggregate_hybrid_on_collection_used_before_connect(
+    ready_mock: HTTPServer,
+    start_grpc_server: grpc.Server,
+    version: str,
+    alpha: float | None,
+    use_alpha_param: bool,
+) -> None:
+    ready_mock.expect_request("/v1/meta").respond_with_json({"version": version})
+    requests: List[aggregate_pb2.AggregateRequest] = []
+
+    class AggregateRequestCapture(weaviate_pb2_grpc.WeaviateServicer):
+        def Aggregate(
+            self, request: aggregate_pb2.AggregateRequest, context: grpc.ServicerContext
+        ) -> aggregate_pb2.AggregateReply:
+            requests.append(request)
+            return aggregate_pb2.AggregateReply()
+
+    weaviate_pb2_grpc.add_WeaviateServicer_to_server(AggregateRequestCapture(), start_grpc_server)
+    client = weaviate.WeaviateClient(MOCK_SERVER_CONNECTION_PARAMS, skip_init_checks=True)
+    collection = client.collections.use("Test")
+    with client:
+        if alpha is None:
+            collection.aggregate.hybrid("cats")
+        else:
+            collection.aggregate.hybrid("cats", alpha=alpha)
+
+    (request,) = requests
+    hybrid = request.hybrid
+    assert hybrid.use_alpha_param is use_alpha_param
+    assert hybrid.HasField("alpha_param") is (alpha is not None)
+    if alpha is not None:
+        assert hybrid.alpha_param == alpha
+    if not use_alpha_param:
+        assert hybrid.alpha == pytest.approx(0.7)
 
 
 def test_closed_connection(weaviate_auth_mock: HTTPServer, start_grpc_server: grpc.Server) -> None:
