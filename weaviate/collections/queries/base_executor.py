@@ -88,7 +88,6 @@ class _BaseExecutor(Generic[ConnectionType]):
 
     @property
     def _query(self) -> _QueryGRPC:
-        # A collection can be created before connect() learns the server version.
         return _QueryGRPC(
             self._connection._weaviate_version,
             self._name,

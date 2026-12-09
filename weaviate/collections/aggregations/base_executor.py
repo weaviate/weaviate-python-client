@@ -44,7 +44,6 @@ class _BaseExecutor(Generic[ConnectionType]):
 
     @property
     def _grpc(self) -> _AggregateGRPC:
-        # A collection can be created before connect() learns the server version.
         return _AggregateGRPC(
             weaviate_version=self._connection._weaviate_version,
             name=self._name,
