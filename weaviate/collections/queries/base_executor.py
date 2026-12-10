@@ -86,8 +86,10 @@ class _BaseExecutor(Generic[ConnectionType]):
         self._references = references
         self._validate_arguments = validate_arguments
 
-        self._query = _QueryGRPC(
-            connection._weaviate_version,
+    @property
+    def _query(self) -> _QueryGRPC:
+        return _QueryGRPC(
+            self._connection._weaviate_version,
             self._name,
             self.__tenant,
             self.__consistency_level,

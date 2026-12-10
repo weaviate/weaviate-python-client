@@ -14,6 +14,7 @@ from mock_tests.conftest import (
     MOCK_IP,
     MOCK_PORT,
     MOCK_PORT_GRPC,
+    MOCK_SERVER_CONNECTION_PARAMS,
     MockMetadataCaptureWeaviateService,
     MockRetriesWeaviateService,
 )
@@ -112,6 +113,33 @@ async def test_min_version_async(
     finally:
         await client.close()
     ready_mock.check_assertions()
+
+
+@pytest.mark.asyncio
+async def test_preconnect_collection_query_builder_uses_connected_server_version(
+    ready_mock: HTTPServer,
+) -> None:
+    server_version = "1.36.7"
+    ready_mock.expect_request("/v1/meta").respond_with_json({"version": server_version})
+    client = weaviate.use_async_with_local(
+        port=MOCK_PORT, host=MOCK_IP, grpc_port=MOCK_PORT_GRPC, skip_init_checks=True
+    )
+    collection = client.collections.use("Test")
+
+    async with client:
+        assert str(collection.query._query._weaviate_version) == server_version
+
+
+def test_preconnect_collection_aggregate_builder_uses_connected_server_version(
+    ready_mock: HTTPServer,
+) -> None:
+    server_version = "1.36.7"
+    ready_mock.expect_request("/v1/meta").respond_with_json({"version": server_version})
+    client = weaviate.WeaviateClient(MOCK_SERVER_CONNECTION_PARAMS, skip_init_checks=True)
+    collection = client.collections.use("Test")
+
+    with client:
+        assert str(collection.aggregate._grpc._weaviate_version) == server_version
 
 
 def test_closed_connection(weaviate_auth_mock: HTTPServer, start_grpc_server: grpc.Server) -> None:
