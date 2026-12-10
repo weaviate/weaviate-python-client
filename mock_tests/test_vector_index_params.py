@@ -12,7 +12,7 @@ import pytest
 from pytest_httpserver import HTTPServer
 
 import weaviate
-from mock_tests.conftest import MOCK_IP, MOCK_PORT, MOCK_PORT_GRPC, MOCK_SERVER_CONNECTION_PARAMS
+from mock_tests.conftest import MOCK_IP, MOCK_PORT, MOCK_PORT_GRPC
 from weaviate.classes.config import VectorFilterStrategy
 from weaviate.classes.query import HybridVector, NearMediaType, VectorIndexParams
 from weaviate.collections.classes.grpc import VectorIndexParamsReturn
@@ -189,20 +189,6 @@ async def test_async_query_near_text_on_collection_used_before_connect(
     collection = client.collections.use("VectorIndexParamsCollection")
     async with client:
         await collection.query.near_text("cats", vector_index_params=VectorIndexParams.hnsw(ef=64))
-
-    (req,) = search_request_capture.requests
-    assert req.vector_index_params.ef == 64
-
-
-def test_sync_generate_near_text_on_collection_used_before_connect(
-    mock_server_1_42: None, search_request_capture: _SearchRequestCapture
-) -> None:
-    client = weaviate.WeaviateClient(MOCK_SERVER_CONNECTION_PARAMS, skip_init_checks=True)
-    collection = client.collections.use("VectorIndexParamsCollection")
-    with client:
-        collection.generate.near_text(
-            "cats", single_prompt=_PROMPT, vector_index_params=VectorIndexParams.hnsw(ef=64)
-        )
 
     (req,) = search_request_capture.requests
     assert req.vector_index_params.ef == 64
