@@ -1,11 +1,111 @@
 import sys
 
+import httpx
 import pytest
 from pydantic import ValidationError
 
 import weaviate.connect.base as base_mod
 from weaviate.connect.base import ConnectionParams
 from weaviate.exceptions import WeaviateInvalidInputError
+
+
+HOST_AUTHORITIES = [
+    ("::1", "[::1]"),
+    ("2001:db8::1", "[2001:db8::1]"),
+    ("fe80::1%zone", "[fe80::1%zone]"),
+    ("127.0.0.1", "127.0.0.1"),
+    ("example.test", "example.test"),
+    ("[::1]", "[::1]"),
+    ("[fe80::1%zone]", "[fe80::1%zone]"),
+]
+
+
+def _offline_metadata_request(params: ConnectionParams) -> httpx.Request:
+    from weaviate import WeaviateClient
+
+    requests: list[httpx.Request] = []
+
+    def handle(request: httpx.Request) -> httpx.Response:
+        requests.append(request)
+        return httpx.Response(200, json={"version": "offline-fixture"})
+
+    client = WeaviateClient(connection_params=params)
+    client._connection._client = httpx.Client(
+        transport=httpx.MockTransport(handle), trust_env=False
+    )
+    try:
+        assert client._connection.get_meta(check_is_connected=False) == {
+            "version": "offline-fixture"
+        }
+    finally:
+        client.close()
+    assert len(requests) == 1
+    return requests[0]
+
+
+@pytest.mark.parametrize(("host", "authority"), HOST_AUTHORITIES)
+@pytest.mark.parametrize("secure", [False, True])
+def test_http_request_host_and_port(host: str, authority: str, secure: bool) -> None:
+    params = ConnectionParams.from_params(host, 8080, secure, host, 50051, secure)
+    config = params.model_dump()
+    scheme = "https" if secure else "http"
+    request = _offline_metadata_request(params)
+
+    assert request.url == httpx.URL(f"{scheme}://{authority}:8080/v1/meta")
+    assert params.model_dump() == config
+    assert params.http.host == host
+    assert params._grpc_address == (host, 50051)
+
+
+@pytest.mark.parametrize(
+    "url",
+    [
+        "http://[::1]:8080",
+        "https://[2001:db8::1]:8443",
+        "http://[fe80::1%25zone]:8080",
+        "https://127.0.0.1:8443",
+        "http://example.test",
+        "https://example.test",
+    ],
+)
+def test_http_request_from_url(url: str) -> None:
+    params = ConnectionParams.from_url(url, grpc_port=50051)
+    config = params.model_dump()
+    request = _offline_metadata_request(params)
+
+    assert request.url == httpx.URL(f"{url}/v1/meta")
+    assert params.model_dump() == config
+    assert params._grpc_address == (params.grpc.host, 50051)
+
+
+@pytest.mark.parametrize(("host", "authority"), HOST_AUTHORITIES)
+@pytest.mark.parametrize("secure", [False, True])
+@pytest.mark.parametrize("is_async", [False, True])
+def test_grpc_factory_host_and_port(
+    monkeypatch: pytest.MonkeyPatch,
+    host: str,
+    authority: str,
+    secure: bool,
+    is_async: bool,
+) -> None:
+    params = ConnectionParams.from_params(host, 8080, secure, host, 50051, secure)
+    config = params.model_dump()
+    targets: list[str] = []
+    channel = object()
+
+    def capture_channel(target: str, **kwargs: object) -> object:
+        targets.append(target)
+        return channel
+
+    module = base_mod.grpc.aio if is_async else base_mod.grpc
+    factory = "secure_channel" if secure else "insecure_channel"
+    monkeypatch.setattr(module, factory, capture_channel)
+
+    assert params._grpc_channel(proxies={}, grpc_msg_size=None, is_async=is_async) is channel
+    assert targets == [f"{authority}:50051"]
+    assert params.model_dump() == config
+    assert params.grpc.host == host
+    assert params._grpc_address == (host, 50051)
 
 
 def test_same_host_port_raises_without_prefix() -> None:
