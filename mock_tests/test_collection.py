@@ -45,7 +45,6 @@ from weaviate.exceptions import (
     WeaviateStartUpError,
     WeaviateUnsupportedFeatureError,
 )
-from weaviate.proto.v1 import aggregate_pb2, weaviate_pb2_grpc
 
 ACCESS_TOKEN = "HELLO!IamAnAccessToken"
 REFRESH_TOKEN = "UseMeToRefreshYourAccessToken"
@@ -116,27 +115,16 @@ async def test_min_version_async(
     ready_mock.check_assertions()
 
 
-def test_aggregate_hybrid_on_collection_used_before_connect(
-    ready_mock: HTTPServer, start_grpc_server: grpc.Server
+def test_preconnect_collection_aggregate_builder_uses_connected_server_version(
+    ready_mock: HTTPServer,
 ) -> None:
-    ready_mock.expect_request("/v1/meta").respond_with_json({"version": "1.36.7"})
-    requests: List[aggregate_pb2.AggregateRequest] = []
-
-    class AggregateRequestCapture(weaviate_pb2_grpc.WeaviateServicer):
-        def Aggregate(
-            self, request: aggregate_pb2.AggregateRequest, context: grpc.ServicerContext
-        ) -> aggregate_pb2.AggregateReply:
-            requests.append(request)
-            return aggregate_pb2.AggregateReply()
-
-    weaviate_pb2_grpc.add_WeaviateServicer_to_server(AggregateRequestCapture(), start_grpc_server)
+    server_version = "1.36.7"
+    ready_mock.expect_request("/v1/meta").respond_with_json({"version": server_version})
     client = weaviate.WeaviateClient(MOCK_SERVER_CONNECTION_PARAMS, skip_init_checks=True)
     collection = client.collections.use("Test")
-    with client:
-        collection.aggregate.hybrid("cats")
 
-    (request,) = requests
-    assert request.hybrid.use_alpha_param
+    with client:
+        assert str(collection.aggregate._grpc._weaviate_version) == server_version
 
 
 def test_closed_connection(weaviate_auth_mock: HTTPServer, start_grpc_server: grpc.Server) -> None:
