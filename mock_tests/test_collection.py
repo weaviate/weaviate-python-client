@@ -115,6 +115,21 @@ async def test_min_version_async(
     ready_mock.check_assertions()
 
 
+@pytest.mark.asyncio
+async def test_preconnect_collection_query_builder_uses_connected_server_version(
+    ready_mock: HTTPServer,
+) -> None:
+    server_version = "1.36.7"
+    ready_mock.expect_request("/v1/meta").respond_with_json({"version": server_version})
+    client = weaviate.use_async_with_local(
+        port=MOCK_PORT, host=MOCK_IP, grpc_port=MOCK_PORT_GRPC, skip_init_checks=True
+    )
+    collection = client.collections.use("Test")
+
+    async with client:
+        assert str(collection.query._query._weaviate_version) == server_version
+
+
 def test_preconnect_collection_aggregate_builder_uses_connected_server_version(
     ready_mock: HTTPServer,
 ) -> None:
