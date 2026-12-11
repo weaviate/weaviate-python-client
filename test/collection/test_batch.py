@@ -1,9 +1,10 @@
+import struct
 import uuid
 
 import pytest
 
 from weaviate.collections.batch.base import _RateLimitedBatching
-from weaviate.collections.batch.grpc_batch import _validate_props
+from weaviate.collections.batch.grpc_batch import _BatchGRPC, _validate_props
 from weaviate.collections.classes.batch import (
     MAX_STORED_RESULTS,
     BatchObject,
@@ -12,8 +13,10 @@ from weaviate.collections.classes.batch import (
     BatchReferenceReturn,
     ErrorObject,
     ErrorReference,
+    _BatchObject,
 )
 from weaviate.exceptions import WeaviateInsertInvalidPropertyError
+from weaviate.util import _ServerVersion
 
 
 def _error_object(index: int) -> ErrorObject:
@@ -141,3 +144,49 @@ def test_validate_props_raises_for_top_level_vector() -> None:
 def test_validate_props_raises_for_nested_vector() -> None:
     with pytest.raises(WeaviateInsertInvalidPropertyError):
         _validate_props({"vector": [0.1, 0.2]}, nested=True)
+
+
+@pytest.mark.parametrize(
+    "values",
+    [[0, 12.5, 100, 200.25], [1, 2, 3.5]],
+)
+@pytest.mark.parametrize("nested", [False, True])
+def test_grpc_object_sends_ints_mixed_with_floats_as_number_array(
+    values: list, nested: bool
+) -> None:
+    properties = {"meta": {"bbox": values}} if nested else {"bbox": values}
+    obj = _BatchGRPC(_ServerVersion(1, 36, 0), None, None).grpc_object(
+        _BatchObject(
+            collection="Test",
+            properties=properties,
+            references=None,
+            uuid=None,
+            vector=None,
+            tenant=None,
+            index=0,
+        )
+    )
+
+    props = obj.properties.object_properties[0].value if nested else obj.properties
+    assert len(props.int_array_properties) == 0
+    assert [p.prop_name for p in props.number_array_properties] == ["bbox"]
+    values_bytes = props.number_array_properties[0].values_bytes
+    assert list(struct.unpack(f"{len(values)}d", values_bytes)) == [float(v) for v in values]
+
+
+def test_grpc_object_keeps_all_int_list_as_int_array() -> None:
+    obj = _BatchGRPC(_ServerVersion(1, 36, 0), None, None).grpc_object(
+        _BatchObject(
+            collection="Test",
+            properties={"pages": [3, 1, 2]},
+            references=None,
+            uuid=None,
+            vector=None,
+            tenant=None,
+            index=0,
+        )
+    )
+
+    assert len(obj.properties.number_array_properties) == 0
+    assert [p.prop_name for p in obj.properties.int_array_properties] == ["pages"]
+    assert list(obj.properties.int_array_properties[0].values) == [3, 1, 2]

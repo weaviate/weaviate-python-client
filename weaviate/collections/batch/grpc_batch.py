@@ -334,9 +334,14 @@ class _BatchGRPC(_BaseGRPC):
                 text_arrays.append(
                     base_pb2.TextArrayProperties(prop_name=key, values=[str(x) for x in entry])
                 )
-            elif isinstance(entry, list) and isinstance(entry[0], int):
+            elif (
+                isinstance(entry, list)
+                and isinstance(entry[0], int)
+                and all(isinstance(x, int) for x in entry)
+            ):
                 int_arrays.append(base_pb2.IntArrayProperties(prop_name=key, values=entry))
-            elif isinstance(entry, list) and isinstance(entry[0], float):
+            # an int first does not make it an int list: [0, 1.5] is a number list
+            elif isinstance(entry, list) and isinstance(entry[0], (int, float)):
                 values_bytes = struct.pack("{}d".format(len(entry)), *entry)
                 float_arrays.append(
                     base_pb2.NumberArrayProperties(prop_name=key, values_bytes=values_bytes)
