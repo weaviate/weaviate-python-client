@@ -1,5 +1,6 @@
 import datetime
 import json
+import struct
 from typing import Any, Dict, List, Literal
 
 import grpc
@@ -45,6 +46,7 @@ from weaviate.exceptions import (
     WeaviateStartUpError,
     WeaviateUnsupportedFeatureError,
 )
+from weaviate.proto.v1 import base_pb2, search_get_pb2, weaviate_pb2_grpc
 
 ACCESS_TOKEN = "HELLO!IamAnAccessToken"
 REFRESH_TOKEN = "UseMeToRefreshYourAccessToken"
@@ -780,3 +782,38 @@ def test_grpc_client_version_header(
     assert "x-weaviate-client" in service.captured_metadata
     expected = f"weaviate-client-python/{client_version}-sync"
     assert service.captured_metadata["x-weaviate-client"] == expected
+
+
+def test_include_vector_returns_legacy_and_named_vectors(
+    weaviate_client: weaviate.WeaviateClient, start_grpc_server: grpc.Server
+) -> None:
+    # A collection created with a legacy vectorizer can get named vectors with
+    # `collection.config.add_vector()`. For `include_vector=True` the server then returns the
+    # legacy vector in `vector_bytes` and every named vector in `vectors`.
+    class MockWeaviateService(weaviate_pb2_grpc.WeaviateServicer):
+        def Search(
+            self, request: search_get_pb2.SearchRequest, context: grpc.ServicerContext
+        ) -> search_get_pb2.SearchReply:
+            assert request.metadata.vector
+            return search_get_pb2.SearchReply(
+                results=[
+                    search_get_pb2.SearchResult(
+                        metadata=search_get_pb2.MetadataResult(
+                            vector_bytes=struct.pack("2f", 1.0, 2.0),
+                            vectors=[
+                                base_pb2.Vectors(
+                                    name="named",
+                                    vector_bytes=struct.pack("3f", 3.0, 4.0, 5.0),
+                                    type=base_pb2.Vectors.VECTOR_TYPE_SINGLE_FP32,
+                                )
+                            ],
+                        )
+                    )
+                ]
+            )
+
+    weaviate_pb2_grpc.add_WeaviateServicer_to_server(MockWeaviateService(), start_grpc_server)
+    collection = weaviate_client.collections.use("MixedVectorsCollection")
+
+    obj = collection.query.fetch_objects(include_vector=True).objects[0]
+    assert obj.vector == {"default": [1.0, 2.0], "named": [3.0, 4.0, 5.0]}
