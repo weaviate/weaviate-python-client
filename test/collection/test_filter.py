@@ -95,6 +95,30 @@ def test_filter_lists() -> None:
     assert or_list.filters == or_direct.filters
 
 
+@pytest.mark.parametrize("method", ["all_of", "any_of"])
+@pytest.mark.parametrize("mutation", ["append", "replace", "delete", "clear"])
+def test_filter_lists_are_independent_of_input_list(method: str, mutation: str) -> None:
+    first = Filter.by_property("status").equal("active")
+    second = Filter.by_property("category").equal("books")
+    extra = Filter.by_property("price").less_than(20)
+    filters = [first, second]
+
+    combined = getattr(Filter, method)(filters)
+    expected = _FilterToGRPC.convert(combined)
+    assert filters == [first, second]
+
+    if mutation == "append":
+        filters.append(extra)
+    elif mutation == "replace":
+        filters[0] = extra
+    elif mutation == "delete":
+        del filters[0]
+    else:
+        filters.clear()
+
+    assert _FilterToGRPC.convert(combined) == expected
+
+
 def test_filter_lists_one_entry() -> None:
     f1 = wvc.query.Filter.by_property("test").equal("test")
 
