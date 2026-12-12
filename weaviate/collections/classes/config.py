@@ -399,6 +399,44 @@ class _StopwordsUpdate(_ConfigUpdateModel):
     removals: Optional[List[str]]
 
 
+class _TokenizerUserDictReplacementCreate(_ConfigCreateModel):
+    source: str
+    target: str
+
+
+class _TokenizerUserDictConfigCreate(_ConfigCreateModel):
+    """A user dictionary for one Kagome tokenizer of a collection.
+
+    Use `Configure.tokenizer_user_dict()` to build one rather than instantiating it directly.
+
+    Attributes:
+        tokenizer: The tokenizer the dictionary applies to. Only `Tokenization.KAGOME_JA` and
+            `Tokenization.KAGOME_KR` support user dictionaries; the server rejects any other value.
+        replacements: The dictionary entries. Each `source` is a string the tokenizer should
+            recognize, and its `target` is how that string is split into tokens, as
+            space-separated words: `source="Weaviate", target="We Aviate"` yields the tokens
+            `We` and `Aviate`, while `source="Semi Technologies", target="SemiTechnologies"`
+            yields the single token `SemiTechnologies`.
+
+    Requires Weaviate >= 1.34.1.
+    """
+
+    tokenizer: str
+    replacements: List[_TokenizerUserDictReplacementCreate]
+
+    @field_validator("tokenizer", mode="before")
+    @classmethod
+    def _coerce_tokenizer(cls, v: Any) -> Any:
+        # The wire format is a plain string, and _to_dict only unwraps top-level enums,
+        # so a nested Tokenization member would otherwise reach the request body as-is.
+        if isinstance(v, Tokenization):
+            return v.value
+        return v
+
+
+TokenizerUserDictConfigCreate = _TokenizerUserDictConfigCreate
+
+
 class InvertedIndexConfigCreate(_ConfigCreateModel):
     bm25: Optional[_BM25ConfigCreate]
     cleanupIntervalSeconds: Optional[int]
@@ -407,6 +445,7 @@ class InvertedIndexConfigCreate(_ConfigCreateModel):
     indexNullState: Optional[bool]
     stopwords: _StopwordsCreate
     stopwordPresets: Optional[Dict[str, List[str]]] = None
+    tokenizerUserDict: Optional[List[_TokenizerUserDictConfigCreate]] = None
 
 
 class InvertedIndexConfigUpdate(_ConfigUpdateModel):
@@ -414,6 +453,7 @@ class InvertedIndexConfigUpdate(_ConfigUpdateModel):
     cleanupIntervalSeconds: Optional[int]
     stopwords: Optional[_StopwordsUpdate]
     stopwordPresets: Optional[Dict[str, List[str]]] = None
+    tokenizerUserDict: Optional[List[_TokenizerUserDictConfigCreate]] = None
 
 
 class MultiTenancyConfigCreate(_ConfigCreateModel):
@@ -1875,6 +1915,24 @@ del _read_fields, _write_fields
 
 
 @dataclass
+class _TokenizerUserDictReplacement(_ConfigBase):
+    source: str
+    target: str
+
+
+TokenizerUserDictReplacement = _TokenizerUserDictReplacement
+
+
+@dataclass
+class _TokenizerUserDictConfig(_ConfigBase):
+    tokenizer: Tokenization
+    replacements: List[TokenizerUserDictReplacement]
+
+
+TokenizerUserDictConfig = _TokenizerUserDictConfig
+
+
+@dataclass
 class _InvertedIndexConfig(_ConfigBase):
     bm25: BM25Config
     cleanup_interval_seconds: int
@@ -1883,6 +1941,7 @@ class _InvertedIndexConfig(_ConfigBase):
     index_timestamps: bool
     stopwords: StopwordsConfig
     stopword_presets: Optional[Dict[str, List[str]]] = None
+    tokenizer_user_dict: Optional[List[TokenizerUserDictConfig]] = None
 
 
 InvertedIndexConfig = _InvertedIndexConfig
@@ -2988,6 +3047,38 @@ class Configure:
         )
 
     @staticmethod
+    def tokenizer_user_dict(
+        tokenizer: Tokenization,
+        replacements: Dict[str, str],
+    ) -> TokenizerUserDictConfigCreate:
+        """Create a user dictionary for one Kagome tokenizer of a collection.
+
+        Pass the result in a list to the `tokenizer_user_dict` argument of
+        `Configure.inverted_index()` or `Reconfigure.inverted_index()`. The dictionary applies to
+        every property of the collection that uses the given tokenizer.
+
+        Args:
+            tokenizer: The tokenizer the dictionary applies to: `Tokenization.KAGOME_JA` or
+                `Tokenization.KAGOME_KR`. A collection can have at most one dictionary per tokenizer.
+            replacements: Maps each string the tokenizer should recognize (the source) to how it
+                is split into tokens, as space-separated words (the target). For example,
+                `{"Weaviate": "We Aviate"}` makes `Weaviate` yield the tokens `We` and `Aviate`,
+                and `{"Semi Technologies": "SemiTechnologies"}` makes `Semi Technologies` a single
+                token. Sources must not be empty or whitespace.
+
+        Requires Weaviate >= 1.34.1. On Weaviate < 1.38.8, inserting or searching `kagome_ja`
+        text in a collection with a `kagome_ja` user dictionary hangs on the server, so use
+        1.38.8 or later with `Tokenization.KAGOME_JA`.
+        """
+        return TokenizerUserDictConfigCreate(
+            tokenizer=tokenizer,
+            replacements=[
+                _TokenizerUserDictReplacementCreate(source=source, target=target)
+                for source, target in replacements.items()
+            ],
+        )
+
+    @staticmethod
     def inverted_index(
         bm25_b: Optional[float] = None,
         bm25_k1: Optional[float] = None,
@@ -2999,6 +3090,7 @@ class Configure:
         stopwords_additions: Optional[List[str]] = None,
         stopwords_removals: Optional[List[str]] = None,
         stopword_presets: Optional[Dict[str, List[str]]] = None,
+        tokenizer_user_dict: Optional[List[TokenizerUserDictConfigCreate]] = None,
     ) -> InvertedIndexConfigCreate:
         """Create an `InvertedIndexConfigCreate` object to be used when defining the configuration of the keyword searching algorithm of Weaviate.
 
@@ -3007,6 +3099,10 @@ class Configure:
                 is a flat list of stopword strings. A preset can be referenced from a property's
                 `text_analyzer.stopword_preset` to override the collection-level stopwords for
                 that property only. Requires Weaviate >= 1.37.0.
+            tokenizer_user_dict: User dictionaries for the Kagome tokenizers, at most one per
+                tokenizer, each built with `Configure.tokenizer_user_dict()`. They apply to the
+                properties using `Tokenization.KAGOME_JA` or `Tokenization.KAGOME_KR`.
+                Requires Weaviate >= 1.34.1.
 
             See [the docs](https://weaviate.io/developers/weaviate/configuration/indexes#configure-the-inverted-index) for details on the other parameters.
         """  # noqa: D417 (missing argument descriptions in the docstring)
@@ -3029,6 +3125,7 @@ class Configure:
                 removals=stopwords_removals,
             ),
             stopwordPresets=stopword_presets,
+            tokenizerUserDict=tokenizer_user_dict,
         )
 
     @staticmethod
@@ -3325,6 +3422,7 @@ class Reconfigure:
     Reranker = _Reranker  # config is the same for create and update
     ObjectTTL = _ObjectTTLUpdate
     Replication = _ReplicationUpdate
+    tokenizer_user_dict = staticmethod(Configure.tokenizer_user_dict)  # same for create and update
 
     @staticmethod
     def inverted_index(
@@ -3335,6 +3433,7 @@ class Reconfigure:
         stopwords_preset: Optional[StopwordsPreset] = None,
         stopwords_removals: Optional[List[str]] = None,
         stopword_presets: Optional[Dict[str, List[str]]] = None,
+        tokenizer_user_dict: Optional[List[TokenizerUserDictConfigCreate]] = None,
     ) -> InvertedIndexConfigUpdate:
         """Create an `InvertedIndexConfigUpdate` object.
 
@@ -3345,6 +3444,10 @@ class Reconfigure:
                 is a flat list of stopword strings. Passing this replaces the entire user-defined
                 stopword preset map for the collection. Removing a preset still referenced by a
                 property is rejected by the server. Requires Weaviate >= 1.37.0.
+            tokenizer_user_dict: User dictionaries for the Kagome tokenizers, at most one per
+                tokenizer, each built with `Reconfigure.tokenizer_user_dict()`. Passing this
+                replaces all of the collection's user dictionaries; pass `[]` to remove them.
+                Requires Weaviate >= 1.34.1.
 
             See [the docs](https://weaviate.io/developers/weaviate/configuration/indexes#configure-the-inverted-index) for details on the other parameters.
         """  # noqa: D417 (missing argument descriptions in the docstring)
@@ -3357,6 +3460,7 @@ class Reconfigure:
                 removals=stopwords_removals,
             ),
             stopwordPresets=stopword_presets,
+            tokenizerUserDict=tokenizer_user_dict,
         )
 
     @staticmethod
