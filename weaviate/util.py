@@ -21,16 +21,12 @@ from weaviate.exceptions import (
     SchemaValidationError,
     UnexpectedStatusCodeError,
     WeaviateInvalidInputError,
-    WeaviateUnsupportedFeatureError,
 )
-from weaviate.types import BLOB_INPUT, NUMBER, TIME, UUIDS
+from weaviate.types import BLOB_INPUT, NUMBER, TIME, UUID, UUIDS
 from weaviate.warnings import _Warnings
 
 PYPI_PACKAGE_URL = "https://pypi.org/pypi/weaviate-client/json"
 MAXIMUM_MINOR_VERSION_DELTA = 3  # The maximum delta between minor versions of Weaviate Client that will not trigger an upgrade warning.
-MINIMUM_NO_WARNING_VERSION = (
-    "v1.16.0"  # The minimum version of Weaviate that will not trigger an upgrade warning.
-)
 BYTES_PER_CHUNK = 65535  # The number of bytes to read per chunk when encoding files ~ 64kb
 
 
@@ -449,6 +445,19 @@ def _capitalize_first_letter(string: str) -> str:
     return string[0].capitalize() + string[1:]
 
 
+def _normalize_collection_selector(selector: str) -> str:
+    """Capitalize the collection name without changing its optional namespace prefix."""
+    if not isinstance(selector, str):
+        raise TypeError(f"Expected a string collection selector, got {type(selector).__name__}.")
+    parts = selector.split(":")
+    if len(parts) > 2 or "" in parts:
+        raise ValueError(
+            f"Invalid collection selector {selector!r}: expected 'name' or 'namespace:name'."
+        )
+    parts[-1] = _capitalize_first_letter(parts[-1])
+    return ":".join(parts)
+
+
 def check_batch_result(
     results: Optional[List[Dict[str, Any]]],
 ) -> None:
@@ -500,22 +509,6 @@ def is_weaviate_domain(url: str) -> bool:
 
 def strip_newlines(s: str) -> str:
     return s.replace("\n", " ")
-
-
-def _sanitize_str(value: str) -> str:
-    """Ensures string is sanitized for GraphQL.
-
-    Args:
-        value: The value to be converted.
-
-    Returns:
-        The sanitized string.
-    """
-    value = strip_newlines(value)
-    value = re.sub(
-        r'(?<!\\)((?:\\{2})*)"', r"\1\"", value
-    )  # only replaces unescaped double quotes without permitting query injection
-    return f'"{value}"'
 
 
 def parse_version_string(ver_str: str) -> tuple:
@@ -620,32 +613,6 @@ class _ServerVersion:
                 return self >= _ServerVersion(major, minor, patch)
         return False
 
-    def check_is_at_least_1_25_0(self, feature: str) -> None:
-        if not self >= _ServerVersion(1, 25, 0):
-            raise WeaviateUnsupportedFeatureError(feature, str(self), "1.25.0")
-
-    def check_is_at_least_1_32_0(self, feature: str) -> None:
-        if not self >= _ServerVersion(1, 32, 0):
-            raise WeaviateUnsupportedFeatureError(feature, str(self), "1.32.0")
-
-    @property
-    def supports_tenants_get_grpc(self) -> bool:
-        return self >= _ServerVersion(1, 25, 0)
-
-
-def is_weaviate_too_old(current_version_str: str) -> bool:
-    """Check if the user should be gently nudged to upgrade their Weaviate server version.
-
-    Args:
-        current_version_str: The version of the Weaviate server that the client is connected to. (e.g. "v1.18.2" or "1.18.0")
-
-    Returns:
-        True if the user should be nudged to upgrade.
-    """
-    current_version = parse_version_string(current_version_str)
-    minimum_version = parse_version_string(MINIMUM_NO_WARNING_VERSION)
-    return minimum_version > current_version
-
 
 def is_weaviate_client_too_old(current_version_str: str, latest_version_str: str) -> bool:
     """Check if the user should be gently nudged to upgrade their Weaviate client version.
@@ -716,9 +683,7 @@ def _type_request_response(json_response: Any) -> Optional[Dict[str, Any]]:
 
 
 def _to_beacons(uuids: UUIDS, to_class: str = "") -> List[Dict[str, str]]:
-    if isinstance(uuids, uuid_lib.UUID) or isinstance(
-        uuids, str
-    ):  # replace with isinstance(uuids, UUID) in 3.10
+    if isinstance(uuids, UUID):
         uuids = [uuids]
 
     if len(to_class) > 0:
@@ -787,6 +752,14 @@ def _datetime_from_weaviate_str(string: str) -> Optional[datetime.datetime]:
             _Warnings.datetime_year_zero(string)
             return datetime.datetime.min
         raise e
+
+
+def _zero_time_to_none(value: Optional[datetime.datetime]) -> Optional[datetime.datetime]:
+    # Weaviate sends Go's zero time (0001-01-01T00:00:00Z) for timestamps it has not set yet,
+    # for example `completedAt` while a backup or export is still running.
+    if value is not None and value.replace(tzinfo=None) == datetime.datetime.min:
+        return None
+    return value
 
 
 class _WeaviateUUIDInt(uuid_lib.UUID):
