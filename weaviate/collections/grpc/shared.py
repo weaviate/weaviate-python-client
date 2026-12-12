@@ -736,7 +736,7 @@ class _Pack:
         if len(vector) == 0:
             raise WeaviateInvalidInputError("Multi-vector embeddings must not be empty.")
 
-        first_vector = _get_vector_v4(vector[0])
+        first_vector = _get_vector_v4(_first_vector_item(vector))
         dimension = len(first_vector)
         if dimension == 0:
             raise WeaviateInvalidInputError(
@@ -775,6 +775,11 @@ class _Unpack:
         ]
 
 
+def _first_vector_item(vector: Any) -> Any:
+    """Read by position, not by label, when the vector is a pandas Series."""
+    return getattr(vector, "iloc", vector)[0]
+
+
 def _is_1d_vector(inputs: Any) -> TypeGuard[OneDimensionalVectorType]:
     try:
         if len(inputs) == 0:
@@ -782,7 +787,7 @@ def _is_1d_vector(inputs: Any) -> TypeGuard[OneDimensionalVectorType]:
     except TypeError:
         return False
     if __is_list_type(inputs):
-        return not __is_list_type(inputs[0])
+        return not __is_list_type(_first_vector_item(inputs))
     return False
 
 
@@ -793,7 +798,7 @@ def _is_2d_vector(inputs: Any) -> TypeGuard[TwoDimensionalVectorType]:
     except TypeError:
         return False
     if __is_list_type(inputs):
-        first = inputs[0]
+        first = _first_vector_item(inputs)
         return _is_1d_vector(first) or (__is_list_type(first) and len(first) == 0)
     return False
 

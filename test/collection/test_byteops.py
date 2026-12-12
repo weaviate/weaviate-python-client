@@ -1,6 +1,7 @@
 from typing import Any, Optional
 
 import numpy as np
+import pandas as pd
 import pytest
 
 from weaviate.collections.grpc.query import _QueryGRPC
@@ -85,3 +86,28 @@ def test_query_requests_validate_multi_vectors(vector: Any, match: Optional[str]
             query.near_vector(near_vector=vector)
         with pytest.raises(WeaviateInvalidInputError, match=match):
             query.hybrid(query=None, vector=vector)
+
+
+@pytest.mark.parametrize(
+    "values",
+    [[1.0, 2.0], [[1.0, 2.0], [3.0, 4.0]]],
+    ids=["single", "multi"],
+)
+def test_query_vectors_ignore_pandas_index_labels(values: list[Any]) -> None:
+    query = _QueryGRPC(
+        weaviate_version=_ServerVersion.from_string("1.32.0"),
+        name="TestCollection",
+        tenant=None,
+        consistency_level=None,
+        validate_arguments=True,
+    )
+    vector = pd.Series(values, index=[7, 3])
+
+    assert (
+        query.near_vector(near_vector=vector).near_vector
+        == query.near_vector(near_vector=values).near_vector
+    )
+    assert (
+        query.hybrid(query=None, vector=vector).hybrid_search
+        == query.hybrid(query=None, vector=values).hybrid_search
+    )
