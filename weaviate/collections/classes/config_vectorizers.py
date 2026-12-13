@@ -603,6 +603,8 @@ class _Multi2VecVoyageaiConfig(_Multi2VecBase):
         ret_dict = super()._to_dict()
         if self.baseURL is not None:
             ret_dict["baseURL"] = self.baseURL.unicode_string()
+        if "truncation" in ret_dict:
+            ret_dict["truncate"] = ret_dict.pop("truncation")
         return ret_dict
 
 
