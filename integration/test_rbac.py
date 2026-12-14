@@ -1,3 +1,4 @@
+from dataclasses import fields
 from typing import List, Optional
 
 import pytest
@@ -28,6 +29,25 @@ from weaviate.rbac.models import (
 
 RBAC_PORTS = (8092, 50063)
 RBAC_AUTH_CREDS = Auth.api_key("admin-key")
+
+
+def _assert_same_role(role: Role, expected: Role) -> None:
+    """Compare two roles without relying on the order of their permissions.
+
+    Weaviate does not guarantee that order: removing a permission from any role moves the most
+    recently stored permission into the freed slot, so a test running in parallel can reorder
+    the permissions of the role under test between its creation and the read.
+    """
+    assert role.name == expected.name
+    for field in fields(Role):
+        if field.name == "name":
+            continue
+        remaining = list(getattr(role, field.name))
+        wanted = getattr(expected, field.name)
+        assert len(remaining) == len(wanted), f"{field.name}: {remaining} != {wanted}"
+        for permission in wanted:
+            assert permission in remaining, f"{field.name}: {permission} not in {remaining}"
+            remaining.remove(permission)
 
 
 @pytest.mark.parametrize(
@@ -512,7 +532,7 @@ def test_create_role(
             )
             role = client.roles.get(expected.name)
             assert role is not None
-            assert role == expected
+            _assert_same_role(role, expected)
         finally:
             client.roles.delete(expected.name)
 
