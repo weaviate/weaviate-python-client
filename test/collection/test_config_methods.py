@@ -544,17 +544,30 @@ def test_collection_config_from_json_quantizer_rescore_factor(
     [
         ("reranker-typesafeai", Rerankers.TYPESAFEAI, "jev-latest"),
         ("reranker-openai", Rerankers.OPENAI, "gpt-6-luna"),
-        ("reranker-digitalocean", Rerankers.DIGITALOCEAN, "bge-reranker-v2-m3"),
     ],
 )
-def test_collection_config_from_json_with_reranker_modules(
+def test_collection_config_from_json_with_decision_rerankers(
     parser: Any, module: str, expected: Rerankers, model: str
 ) -> None:
-    """The typesafeai, openai and digitalocean reranker modules parse to their `Rerankers` member and keep the model."""
-    schema = _full_schema("TestRerankerModules")
+    """The typesafeai and openai reranker modules parse to their `Rerankers` member and keep the model."""
+    schema = _full_schema("TestDecisionRerankers")
     schema["moduleConfig"] = {module: {"model": model}}
 
     parsed = parser(schema)
 
     assert parsed.reranker_config.reranker is expected
     assert parsed.reranker_config.model == {"model": model}
+
+
+@pytest.mark.parametrize(
+    "parser", [_collection_config_from_json, _collection_config_simple_from_json]
+)
+def test_collection_config_from_json_with_digitalocean_reranker(parser: Any) -> None:
+    """The digitalocean reranker module parses to its `Rerankers` member and keeps the model."""
+    schema = _full_schema("TestDigitalOceanReranker")
+    schema["moduleConfig"] = {"reranker-digitalocean": {"model": "bge-reranker-v2-m3"}}
+
+    parsed = parser(schema)
+
+    assert parsed.reranker_config.reranker is Rerankers.DIGITALOCEAN
+    assert parsed.reranker_config.model == {"model": "bge-reranker-v2-m3"}
