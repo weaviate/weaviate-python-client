@@ -1373,6 +1373,23 @@ TEST_CONFIG_WITH_RERANKER = [
         },
     ),
     (
+        Configure.Reranker.digitalocean(),
+        {
+            "reranker-digitalocean": {},
+        },
+    ),
+    (
+        Configure.Reranker.digitalocean(
+            model="bge-reranker-v2-m3", base_url="https://inference.do-ai.run"
+        ),
+        {
+            "reranker-digitalocean": {
+                "model": "bge-reranker-v2-m3",
+                "baseURL": "https://inference.do-ai.run/",
+            },
+        },
+    ),
+    (
         Configure.Reranker.transformers(),
         {
             "reranker-transformers": {},

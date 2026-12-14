@@ -544,13 +544,14 @@ def test_collection_config_from_json_quantizer_rescore_factor(
     [
         ("reranker-typesafeai", Rerankers.TYPESAFEAI, "jev-latest"),
         ("reranker-openai", Rerankers.OPENAI, "gpt-6-luna"),
+        ("reranker-digitalocean", Rerankers.DIGITALOCEAN, "bge-reranker-v2-m3"),
     ],
 )
-def test_collection_config_from_json_with_decision_rerankers(
+def test_collection_config_from_json_with_reranker_modules(
     parser: Any, module: str, expected: Rerankers, model: str
 ) -> None:
-    """The typesafeai and openai reranker modules parse to their `Rerankers` member and keep the model."""
-    schema = _full_schema("TestDecisionRerankers")
+    """The typesafeai, openai and digitalocean reranker modules parse to their `Rerankers` member and keep the model."""
+    schema = _full_schema("TestRerankerModules")
     schema["moduleConfig"] = {module: {"model": model}}
 
     parsed = parser(schema)

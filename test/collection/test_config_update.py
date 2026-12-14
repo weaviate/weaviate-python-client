@@ -386,13 +386,14 @@ def test_updating_rq_rescore_factor() -> None:
     assert rq["rescoreLimit"] == 20
 
 
-DECISION_RERANKERS = [
+RERANKER_FACTORIES = [
     (Reconfigure.Reranker.typesafeai, "reranker-typesafeai"),
     (Reconfigure.Reranker.openai, "reranker-openai"),
+    (Reconfigure.Reranker.digitalocean, "reranker-digitalocean"),
 ]
 
 
-@pytest.mark.parametrize("factory,module", DECISION_RERANKERS)
+@pytest.mark.parametrize("factory,module", RERANKER_FACTORIES)
 def test_reranker_update_replaces_existing_reranker(
     factory: Callable[[], RerankerProvider], module: str
 ) -> None:
@@ -401,7 +402,7 @@ def test_reranker_update_replaces_existing_reranker(
     assert merged["moduleConfig"] == {module: {}}
 
 
-@pytest.mark.parametrize("factory,module", DECISION_RERANKERS)
+@pytest.mark.parametrize("factory,module", RERANKER_FACTORIES)
 def test_reranker_update_without_existing_module_config(
     factory: Callable[[], RerankerProvider], module: str
 ) -> None:
@@ -409,7 +410,7 @@ def test_reranker_update_without_existing_module_config(
     assert update.merge_with_existing({})["moduleConfig"] == {module: {}}
 
 
-@pytest.mark.parametrize("factory,module", DECISION_RERANKERS)
+@pytest.mark.parametrize("factory,module", RERANKER_FACTORIES)
 def test_reranker_update_keeps_generative_module(
     factory: Callable[[], RerankerProvider], module: str
 ) -> None:

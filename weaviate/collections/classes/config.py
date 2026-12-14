@@ -269,6 +269,7 @@ class Rerankers(str, BaseEnum):
         NVIDIA: Weaviate module backed by NVIDIA reranking models.
         TYPESAFEAI: Weaviate module backed by TypeSafe AI decision models.
         OPENAI: Weaviate module backed by OpenAI decision models.
+        DIGITALOCEAN: Weaviate module backed by DigitalOcean Serverless Inference reranking models.
     """
 
     NONE = "none"
@@ -280,6 +281,7 @@ class Rerankers(str, BaseEnum):
     NVIDIA = "reranker-nvidia"
     TYPESAFEAI = "reranker-typesafeai"
     OPENAI = "reranker-openai"
+    DIGITALOCEAN = "reranker-digitalocean"
 
 
 class StopwordsPreset(str, BaseEnum):
@@ -756,6 +758,20 @@ class _RerankerTypeSafeAIConfig(RerankerProvider):
 class _RerankerOpenAIConfig(RerankerProvider):
     reranker: Union[Rerankers, _EnumLikeStr] = Field(
         default=Rerankers.OPENAI, frozen=True, exclude=True
+    )
+    model: Optional[str] = Field(default=None)
+    baseURL: Optional[AnyHttpUrl]
+
+    def _to_dict(self) -> Dict[str, Any]:
+        ret_dict = super()._to_dict()
+        if self.baseURL is not None:
+            ret_dict["baseURL"] = self.baseURL.unicode_string()
+        return ret_dict
+
+
+class _RerankerDigitalOceanConfig(RerankerProvider):
+    reranker: Union[Rerankers, _EnumLikeStr] = Field(
+        default=Rerankers.DIGITALOCEAN, frozen=True, exclude=True
     )
     model: Optional[str] = Field(default=None)
     baseURL: Optional[AnyHttpUrl]
@@ -1604,6 +1620,21 @@ class _Reranker:
             base_url: The host to send the reranker requests to, without a path: the server appends `/v1/decisions`, so a URL ending in `/v1` fails. Defaults to `None`, which uses the server-defined default (`https://api.openai.com`).
         """
         return _RerankerOpenAIConfig(model=model, baseURL=base_url)
+
+    @staticmethod
+    def digitalocean(
+        model: Optional[str] = None,
+        base_url: Optional[AnyHttpUrl] = None,
+    ) -> RerankerProvider:
+        """Create a `_RerankerDigitalOceanConfig` object for use when reranking using the `reranker-digitalocean` module.
+
+        Requires Weaviate `v1.41.2` or newer.
+
+        Args:
+            model: The model to use. Defaults to `None`, which uses the server-defined default (`bge-reranker-v2-m3`).
+            base_url: The host to send the reranker requests to, without a path: the server appends `/v1/rerank`. Defaults to `None`, which uses the server-defined default (`https://inference.do-ai.run`).
+        """
+        return _RerankerDigitalOceanConfig(model=model, baseURL=base_url)
 
     @staticmethod
     def contextualai(
