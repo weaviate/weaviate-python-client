@@ -1628,7 +1628,7 @@ class _Reranker:
     ) -> RerankerProvider:
         """Create a `_RerankerDigitalOceanConfig` object for use when reranking using the `reranker-digitalocean` module.
 
-        Requires Weaviate `v1.41.2` or newer.
+        Requires Weaviate `v1.39.18`, `v1.40.11`, `v1.41.2` or newer.
 
         Args:
             model: The model to use. Defaults to `None`, which uses the server-defined default (`bge-reranker-v2-m3`).
