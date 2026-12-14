@@ -1,6 +1,11 @@
 Changelog
 =========
 
+Version 4.25.1
+--------------
+This patch version includes:
+    - Release the ``weaviate-client-web`` package together with ``weaviate-client``, in the same version. It lets the async client run in the browser under Pyodide, for example in marimo notebooks, by sending gRPC over grpc-web and REST over the browser's ``fetch``. Install ``weaviate-client-web`` to use it; it also installs the matching ``weaviate-client``
+
 Version 4.25.0
 --------------
 This minor version includes:
