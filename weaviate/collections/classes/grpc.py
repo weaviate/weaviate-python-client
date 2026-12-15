@@ -695,10 +695,16 @@ class MMR:
             no larger than the query's own `limit` when one is set.
         balance: Optional MMR lambda in [0.0, 1.0]. 1.0 ranks purely by relevance to the query,
             0.0 purely by dissimilarity to the objects already selected.
+        min_distance: Optional minimum distance between any two selected objects. A candidate
+            closer than this to an object already selected is dropped, so near-duplicates do not
+            appear together. Fewer than `limit` objects may be returned as a result. Must be a
+            finite number of at least 0; unset or 0 disables it. Not supported for indexes using
+            the `dot` distance.
     """
 
     limit: Optional[int] = None
     balance: Optional[float] = None
+    min_distance: Optional[float] = None
 
 
 class Diversity:
@@ -708,7 +714,11 @@ class Diversity:
         raise TypeError("Diversity cannot be instantiated directly. Use Diversity.mmr(...).")
 
     @staticmethod
-    def mmr(limit: Optional[int] = None, balance: Optional[float] = None) -> MMR:
+    def mmr(
+        limit: Optional[int] = None,
+        balance: Optional[float] = None,
+        min_distance: Optional[float] = None,
+    ) -> MMR:
         """Maximal Marginal Relevance diversity selection.
 
         Not supported for multi-vector indexes.
@@ -718,8 +728,13 @@ class Diversity:
                 and no larger than the query's own `limit` when one is set.
             balance: MMR lambda in [0.0, 1.0]. 1.0 ranks purely by relevance to the query,
                 0.0 purely by dissimilarity to the objects already selected.
+            min_distance: Minimum distance between any two selected objects. A candidate closer
+                than this to an object already selected is dropped, so near-duplicates do not
+                appear together. Fewer than `limit` objects may be returned as a result. Must be
+                a finite number of at least 0; unset or 0 disables it. Not supported for indexes
+                using the `dot` distance.
         """
-        return MMR(limit=limit, balance=balance)
+        return MMR(limit=limit, balance=balance, min_distance=min_distance)
 
 
 @dataclass
