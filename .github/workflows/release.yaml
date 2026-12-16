@@ -39,6 +39,16 @@ jobs:
           ref: main
           fetch-depth: 0
           persist-credentials: false
+      # A link here could point at a file that fewer reviewers have to approve.
+      - &no-symlinks
+        name: allowed_signers and everything under ci/ are regular files
+        run: |
+          files=$(git ls-files -s -- allowed_signers ci)
+          bad=$(awk '$1 != "100644" && $1 != "100755"' <<<"$files")
+          [[ -n $files && -z $bad ]] || {
+            echo "REJECTED: allowed_signers and ci/ on main must hold only regular files, found: ${bad:-nothing}" >&2
+            exit 1
+          }
       - &setup-python
         uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
         with:
@@ -80,6 +90,7 @@ jobs:
     permissions:
       contents: read
       actions: read     # download the files from the Main run
+    env: *tag-env
     steps:
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6
         with:
@@ -88,6 +99,28 @@ jobs:
           persist-credentials: false
       - *setup-python
       - run: ci/build-dist.sh
+      # publish runs this step again. Off main, the tagged commit's own
+      # ci/build-dist.sh built these files, so check the version they carry and
+      # not only the tag name.
+      - &check-dist
+        name: dist/ holds exactly the three expected files, and only a vX.Y.Z tag carries a final version
+        run: |
+          final='^v[0-9]+\.[0-9]+\.[0-9]+$'
+          pre='^[0-9]+(\.[0-9]+)*((a|b|rc)[0-9]+|\.dev[0-9]+)$'
+          sdist=(dist/weaviate_client-*.tar.gz)
+          v=${sdist[0]#dist/weaviate_client-}; v=${v%.tar.gz}
+          if [[ $TAG =~ $final ]]; then
+            [[ $v == "${TAG#v}" ]] || { echo "::error::the sdist is version $v, tag is $TAG"; exit 1; }
+          else
+            [[ $v =~ $pre ]] || { echo "::error::the sdist is version $v, not a pre-release"; exit 1; }
+          fi
+          # These names are already in the order that LC_ALL=C sorts them.
+          want=$(printf '%s\n' "weaviate_client-$v-py3-none-any.whl" "weaviate_client-$v.tar.gz" "weaviate_client_web-$v-py3-none-any.whl")
+          got=$(find dist -mindepth 1 | sed 's|^dist/||' | LC_ALL=C sort)
+          [[ $got == "$want" ]] || {
+            echo "::error::dist/ must hold exactly the three files of version $v, found: ${got//$'\n'/ }"
+            exit 1
+          }
       - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8
         with:
           name: weaviate-python-client-dist
@@ -123,28 +156,19 @@ jobs:
     env: *tag-env
     steps:
       - *checkout-main
+      - *no-symlinks
       - *setup-python
       - *install-requirements
       - *verify-tag
       - *final-on-main
+      # The download keeps files already in dist/, and the upload sends all of
+      # them, so a file merged to main under dist/ would be published too.
+      - run: rm -rf dist
       - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8
         with:
           name: weaviate-python-client-dist
           path: dist
-      - name: Only a tag on main publishes a final version
-        # Off main, the tagged commit's own ci/build-dist.sh built these files, so
-        # check the versions they carry, not only the tag name.
-        run: |
-          final='^v[0-9]+\.[0-9]+\.[0-9]+$'
-          pre='^[0-9]+(\.[0-9]+)*((a|b|rc)[0-9]+|\.dev[0-9]+)$'
-          for f in dist/*; do
-            v=$(basename "$f"); v=${v#*-}; v=${v%%-*}; v=${v%.tar.gz}
-            if [[ $TAG =~ $final ]]; then
-              [[ $v == "${TAG#v}" ]] || { echo "::error::$f is $v, tag is $TAG"; exit 1; }
-            else
-              [[ $v =~ $pre ]] || { echo "::error::$f is $v, not a pre-release"; exit 1; }
-            fi
-          done
+      - *check-dist
       - uses: pypa/gh-action-pypi-publish@cef221092ed1bacb1cc03d23a2d87d1d172e277b # release/v1
 
   gh-release:
