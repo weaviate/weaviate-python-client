@@ -22,6 +22,7 @@ import base64
 import glob
 import hashlib
 import os
+import re
 import struct
 import sys
 
@@ -217,9 +218,13 @@ def main():
             errors.append(f"{os.path.basename(path)}: {e}")
 
     keys = 0
-    with open(allowed) as f:
-        for n, line in enumerate(f, 1):
-            line = line.strip()
+    with open(allowed, "rb") as f:
+        for n, raw in enumerate(f, 1):
+            # check-allowlist.sh says why.
+            if re.search(rb"[^\n -~]", raw):
+                errors.append(f"allowlist line {n}: holds bytes other than printable ASCII")
+                continue
+            line = raw.decode("ascii").strip()
             if not line or line.startswith("#"):
                 continue
             fields = line.split(" ")

@@ -55,7 +55,7 @@ fake_tag() { # <tag> <keyfile> [git tag args...]
 
 report() { # <want> <description> <rc> <output>
   if { [[ "$1" == accept && $3 -eq 0 ]] || [[ "$1" == reject && $3 -ne 0 ]]; }; then
-    PASS=$((PASS+1)); printf 'ok    %-52s %s\n' "$2" "$(tail -1 <<<"$4" | cut -c1-90)"
+    PASS=$((PASS+1)); printf 'ok    %-52s %s\n' "$2" "$({ grep -m1 '^REJECTED: ' || tail -1; } <<<"$4" | cut -c1-90)"
   else
     FAILED=$((FAILED+1)); printf 'FAIL  %s (wanted %s)\n%s\n' "$2" "$1" "$4"
   fi
@@ -133,6 +133,13 @@ for level in 0 2; do
   expect_attest reject "a key with credProtect $level instead of 3" "$W/allowed_cp$level" "$d"
 done
 
+# Put in a comment, where no other check looks at them.
+for byte in '\0' '\r' '\t' '\0177' '\0303\0251'; do
+  { cat "$W/allowed"; printf '# a%bb\n' "$byte"; } > "$W/allowed_byte"
+  expect_allowlist reject "allowlist with byte $byte" "$W/allowed_byte"
+  expect_attest reject "attestation check, allowlist with byte $byte" "$W/allowed_byte" "$W/att"
+done
+
 fake_tag v-pin "$W/pin.key"
 expect accept "allowlisted FIDO key, PIN and touch" v-pin
 expect accept "tag points at the expected commit" v-pin "$(git rev-parse HEAD)"
@@ -153,6 +160,10 @@ report accept "a base64.py next to the scripts is not imported" "$rc" "$out"
 rm "$TREE/attestations/pin.attest"
 out="$(env -u ALLOWED_SIGNERS -u ATTESTATIONS -u FIDO_CAS "$TREE/verify-tag.sh" v-pin 2>&1)"; rc=$?
 report reject "default attestations dir lacks the signer's key" "$rc" "$out"
+
+# These stop the script outside its own checks.
+expect reject "no tag name given"
+expect reject "attestation check crashes on a broken CA file" FIDO_CAS="$W/plain.pub" v-pin
 
 fake_tag v-nested "$W/pin.key" -m "nested" v-pin 2>/dev/null
 expect reject "signed tag pointing at another tag" v-nested

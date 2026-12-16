@@ -13,6 +13,11 @@ ENTRY='^[^[:space:]#"]+ namespaces="git" sk-(ssh-ed25519|ecdsa-sha2-nistp256)@op
 fail() { echo "REJECTED: $*" >&2; exit 1; }
 
 [[ -f "$ALLOWED" ]] || fail "allowlist $ALLOWED not found"
+# On a NUL, a CR or a non-ASCII byte, bash, Python and OpenSSH can each read
+# different entries. `read` below drops NULs, so look at the raw bytes first.
+BAD="$(LC_ALL=C tr -c '\n -~' '\001' < "$ALLOWED" | LC_ALL=C awk '/\001/ { print NR }')" \
+  || fail "could not read allowlist $ALLOWED"
+[[ -z "$BAD" ]] || fail "allowlist holds bytes other than printable ASCII on line ${BAD//$'\n'/, }"
 n=0
 while IFS= read -r line || [[ -n "$line" ]]; do
   n=$((n + 1))

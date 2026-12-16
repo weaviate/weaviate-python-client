@@ -16,6 +16,12 @@
 # in this directory, such as base64.py, from replacing a module the checks import.
 set -euo pipefail
 
+# set -e, a usage error or a crashed check exits without calling fail. The trap
+# exits 1 itself, because bash 3.2 (macOS) would exit 0 after a usage error.
+DECIDED=""
+trap '[[ -n "$DECIDED" ]] || { echo "REJECTED: verify-tag.sh stopped before it accepted the tag; the reason is above" >&2; exit 1; }' EXIT
+fail() { DECIDED=1; echo "REJECTED: $*" >&2; exit 1; }
+
 TAG="${1:?usage: verify-tag.sh <tag-name> [expected-commit-sha]}"
 EXPECT_SHA="${2:-}"
 HERE="$(cd "$(dirname "$0")" && pwd)"
@@ -27,8 +33,6 @@ STARTED_AT="${STARTED_AT:-$(date +%s)}"
 REF="refs/tags/$TAG"
 MAX_AGE=3600   # the signer guide tells signers to push within an hour
 MAX_DRIFT=300  # a signer's clock may run this far ahead of GitHub's
-
-fail() { echo "REJECTED: $*" >&2; exit 1; }
 
 [[ "$STARTED_AT" =~ ^[0-9]+$ ]] || fail "STARTED_AT '$STARTED_AT' is not a Unix time"
 # Any other value, such as "true", would silently skip the PIN check.
@@ -89,3 +93,4 @@ echo "ACCEPTED: $TAG -> $SHA"
 echo "  signer: $SIGNER"
 echo "  $FLAGS_OUT"
 echo "  signed $((AGE / 60)) minutes before its CI run started"
+DECIDED=1

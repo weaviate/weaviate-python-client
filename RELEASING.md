@@ -41,7 +41,7 @@ Each YubiKey needs a FIDO2 PIN first; `ykman fido access change-pin` sets one. F
      -O challenge=ci/release-signing/attestations/challenge \
      -O write-attestation="${key}.attestation"
    ```
-2. Copy the attestation into the repo, then add a comment line naming you and the YubiKey to `allowed_signers`, followed by the key:
+2. Copy the attestation into the repo, then add a comment line naming you and the YubiKey to `allowed_signers`, followed by the key. CI rejects any character in that file that is not printable ASCII, so write your name without accents:
    ```
    cp "${key}.attestation" "ci/release-signing/attestations/$(git config user.email)-${label}.attest"
    echo "# $(git config user.name), YubiKey ${label}" >> allowed_signers
