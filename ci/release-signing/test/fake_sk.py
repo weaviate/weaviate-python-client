@@ -5,11 +5,14 @@ Lets the test suite produce "sk-ssh-ed25519" signatures without hardware, with
 any flags it likes. It also shows why enrolment needs attestation: nothing in
 the key format itself proves a real YubiKey was involved.
 
-  fake_sk.py keygen <keyfile> [flags-hex] [credProtect]
+  fake_sk.py keygen <keyfile> [flags-hex] [credProtect] [firmware-hex]
                                               write key, print public key line;
                                               credProtect 3 (default) is what
                                               ssh-keygen -O verify-required sets,
-                                              0 leaves the extension out
+                                              0 leaves the extension out;
+                                              firmware (default 050700) goes in
+                                              the attestation certificate, and
+                                              "" leaves it out
   fake_sk.py -Y sign -n <ns> -f <keyfile> <file>
                                               drop-in for git's gpg.ssh.program
   fake_sk.py ca <prefix>                      write a test CA, <prefix>.key/.pem
@@ -37,6 +40,7 @@ from cryptography.x509.oid import NameOID
 
 KEY_TYPE = b"sk-ssh-ed25519@openssh.com"
 APPLICATION = b"ssh:"
+FIRMWARE_OID = x509.ObjectIdentifier("1.3.6.1.4.1.41482.13.1")
 
 
 def s(b):
@@ -54,10 +58,11 @@ def pub_blob(priv):
     return s(KEY_TYPE) + s(raw) + s(APPLICATION)
 
 
-def keygen(path, flags, cred_protect):
+def keygen(path, flags, cred_protect, firmware):
     seed = os.urandom(32)
+    key = {"seed": seed.hex(), "flags": flags, "credProtect": cred_protect, "firmware": firmware}
     with open(path, "w") as f:
-        json.dump({"seed": seed.hex(), "flags": flags, "credProtect": cred_protect}, f)
+        json.dump(key, f)
     priv = Ed25519PrivateKey.from_private_bytes(seed)
     print(f"{KEY_TYPE.decode()} {base64.b64encode(pub_blob(priv)).decode()}")
 
@@ -95,7 +100,7 @@ def sign(keyfile, namespace, target):
         f.write(f"-----BEGIN SSH SIGNATURE-----\n{body}\n-----END SSH SIGNATURE-----\n")
 
 
-def make_cert(subject_cn, issuer, public_key, signing_key, is_ca):
+def make_cert(subject_cn, issuer, public_key, signing_key, is_ca, firmware=b""):
     now = datetime.datetime.now(datetime.timezone.utc)
     builder = (
         x509.CertificateBuilder()
@@ -108,6 +113,9 @@ def make_cert(subject_cn, issuer, public_key, signing_key, is_ca):
     )
     if is_ca:
         builder = builder.add_extension(x509.BasicConstraints(ca=True, path_length=0), True)
+    if firmware:
+        octets = bytes([0x04, len(firmware)]) + firmware
+        builder = builder.add_extension(x509.UnrecognizedExtension(FIRMWARE_OID, octets), False)
     return builder.sign(signing_key, hashes.SHA256())
 
 
@@ -159,7 +167,8 @@ def attest(keyfile, ca_prefix, challenge_file, out, other_keyfile=None):
     with open(challenge_file, "rb") as f:
         challenge = f.read()
     leaf = ec.generate_private_key(ec.SECP256R1())
-    cert = make_cert("Test FIDO EE", ca_cert.subject, leaf.public_key(), ca_key, False)
+    firmware = bytes.fromhex(load(keyfile)[1]["firmware"])
+    cert = make_cert("Test FIDO EE", ca_cert.subject, leaf.public_key(), ca_key, False, firmware)
     signed = authenticator_data(keyfile)
     # Packed attestation, as libfido2 asks for: sign authData || SHA-256(challenge).
     sig = leaf.sign(signed + hashlib.sha256(challenge).digest(), ec.ECDSA(hashes.SHA256()))
@@ -178,7 +187,8 @@ def attest(keyfile, ca_prefix, challenge_file, out, other_keyfile=None):
 def main():
     a = sys.argv[1:]
     if a and a[0] == "keygen":
-        keygen(a[1], int(a[2], 16) if len(a) > 2 else 0x01, int(a[3]) if len(a) > 3 else 3)
+        flags, cred_protect, firmware = a[2:] + ["01", "3", "050700"][len(a) - 2 :]
+        keygen(a[1], int(flags, 16), int(cred_protect), firmware)
     elif a and a[0] == "ca":
         ca(a[1])
     elif a and a[0] == "attest" and len(a) in (5, 6):

@@ -138,6 +138,15 @@ for level in 0 2; do
   { cat "$W/allowed"; echo "mallory@example.com namespaces=\"git\" $pub"; } > "$W/allowed_cp$level"
   expect_attest reject "a key with credProtect $level instead of 3" "$W/allowed_cp$level" "$d"
 done
+# Firmware 5.6.9, 5.10.0, a version of two bytes, and none. All other keys have 5.7.0.
+for fw in 050609 050a00 0508 ''; do
+  want=reject; [[ $fw != 050a00 ]] || want=accept
+  pub="$(python3 "$FAKE" keygen "$W/fw$fw.key" 05 3 "$fw")"
+  d="$(variant "fw$fw")"
+  python3 "$FAKE" attest "$W/fw$fw.key" "$W/ca" "$d/challenge" "$d/fw.attest"
+  { cat "$W/allowed"; echo "mallory@example.com namespaces=\"git\" $pub"; } > "$W/allowed_fw"
+  expect_attest "$want" "a key with firmware bytes '$fw'" "$W/allowed_fw" "$d"
+done
 
 # Put in a comment, where no other check looks at them.
 for byte in '\0' '\r' '\t' '\0177' '\0303\0251'; do

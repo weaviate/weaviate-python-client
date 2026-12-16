@@ -34,7 +34,7 @@ Never sign a `v*` tag with your enrolled key in a fork or any other copy of this
 ## Enrolling as a tag signer
 Each signer enrols two YubiKeys, a primary and a backup, so losing one does not lock them out. CI accepts a key in `allowed_signers` only together with an attestation file that proves the key was generated on a YubiKey. The attestation must also show that the key was made with `-O verify-required`, so that the YubiKey never signs without its PIN. Both are fixed when the key is generated, so a key made without either must be made again. This needs OpenSSH 8.7 or later with FIDO support. The OpenSSH that ships with macOS has none, so on a Mac run `brew install openssh`, then `export PATH="$(brew --prefix openssh)/bin:$PATH"` in the shell you enrol from.
 
-Each YubiKey needs a FIDO2 PIN first; `ykman fido access change-pin` sets one. From the repo root, plug in your primary YubiKey, run `label=primary` and do steps 1 and 2. Then plug in your backup YubiKey, run `label=backup` and do them again.
+Each YubiKey needs firmware 5.7.0 or later, because the attestation of an older one [can be forged](https://www.yubico.com/support/security-advisories/ysa-2024-03/). `ykman info` shows the version. Firmware cannot be upgraded, so replace an older YubiKey. Each YubiKey also needs a FIDO2 PIN; `ykman fido access change-pin` sets one. From the repo root, plug in your primary YubiKey, run `label=primary` and do steps 1 and 2. Then plug in your backup YubiKey, run `label=backup` and do them again.
 1. Generate the key and its attestation, entering the PIN when asked and touching the YubiKey when it blinks:
    ```
    key="$HOME/.ssh/id_ed25519_sk_release_${label}"

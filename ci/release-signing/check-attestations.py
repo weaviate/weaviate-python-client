@@ -8,6 +8,7 @@ A key passes only if some <attestations-dir>/*.attest file, written by
 -O write-attestation=...` when the key was generated, meets all of these:
   - its certificate was issued by a CA in --cas (default: yubico-fido-cas.pem
     next to this script);
+  - that certificate names YubiKey firmware 5.7.0 or later;
   - that certificate's key signed the authenticator data together with the
     SHA-256 of the challenge file, as OpenSSH asks the YubiKey to;
   - the authenticator data holds the key's public key and application;
@@ -38,6 +39,10 @@ COSE_TYPE = {ED25519: {1: 1, 3: -8, -1: 6}, ECDSA: {1: 2, 3: -7, -1: 1}}
 FLAG_AT = 0x40  # authenticator data holds attested credential data
 FLAG_ED = 0x80  # authenticator data holds extensions
 CURVE_HASH = {"secp256r1": hashes.SHA256, "secp384r1": hashes.SHA384}
+FIRMWARE_OID = x509.ObjectIdentifier("1.3.6.1.4.1.41482.13.1")
+# Older YubiKeys can leak their attestation key to someone who holds one, and
+# that key could then attest a software key (Yubico advisory YSA-2024-03).
+MIN_FIRMWARE = (5, 7, 0)
 
 
 class Reject(Exception):
@@ -133,6 +138,20 @@ def cose_point(cose, key_type):
     return b"\x04" + x + y if isinstance(x, bytes) and isinstance(y, bytes) else None
 
 
+def check_firmware(cert):
+    try:
+        value = cert.extensions.get_extension_for_oid(FIRMWARE_OID).value.value
+    except x509.ExtensionNotFound:
+        raise Reject("certificate names no YubiKey firmware version") from None
+    # A DER octet string of three bytes: major, minor, patch.
+    if len(value) != 5 or value[:2] != b"\x04\x03":
+        raise Reject(f"certificate has an unreadable firmware version {value.hex()}")
+    firmware = tuple(value[2:])
+    if firmware < MIN_FIRMWARE:
+        found, floor = (".".join(map(str, v)) for v in (firmware, MIN_FIRMWARE))
+        raise Reject(f"YubiKey firmware {found} is older than {floor}; use a newer YubiKey")
+
+
 def read_attestation(path, cas, challenge):
     """Verify one .attest file, return (rpIdHash, COSE public key) it attests."""
     with open(path, "rb") as f:
@@ -159,6 +178,7 @@ def read_attestation(path, cas, challenge):
         raise Reject(
             f"certificate not issued by a Yubico FIDO CA (issuer {cert.issuer.rfc4514_string()})"
         )
+    check_firmware(cert)
 
     auth_data, end = cbor(wrapped, 0)
     if not isinstance(auth_data, bytes) or end != len(wrapped):
