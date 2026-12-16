@@ -33,6 +33,7 @@ STARTED_AT="${STARTED_AT:-$(date +%s)}"
 REF="refs/tags/$TAG"
 MAX_AGE=3600   # the signer guide tells signers to push within an hour
 MAX_DRIFT=300  # a signer's clock may run this far ahead of GitHub's
+MAX_WAIT=$((72 * 3600))  # leaves time for the approval and for re-runs
 
 [[ "$STARTED_AT" =~ ^[0-9]+$ ]] || fail "STARTED_AT '$STARTED_AT' is not a Unix time"
 # Any other value, such as "true", would silently skip the PIN check.
@@ -88,6 +89,10 @@ AGE=$((10#$STARTED_AT - 10#$TAGGED_AT))
   || fail "$TAG was signed $((AGE / 60)) minutes before its CI run started, over the limit of $((MAX_AGE / 60)); tag the next version"
 (( AGE >= -MAX_DRIFT )) \
   || fail "$TAG is dated $((-AGE / 60)) minutes after its CI run started; check your clock and tag the next version"
+# A re-run of the Release workflow keeps STARTED_AT, so check the clock too.
+NOW="$(date +%s)"
+(( NOW - 10#$TAGGED_AT <= MAX_WAIT )) \
+  || fail "$TAG was signed more than $((MAX_WAIT / 3600)) hours ago; tag the next version"
 
 echo "ACCEPTED: $TAG -> $SHA"
 echo "  signer: $SIGNER"

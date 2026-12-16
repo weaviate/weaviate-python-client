@@ -15,15 +15,17 @@
 ### Step 2: Create release
 Only a tag signed with a YubiKey listed in [`allowed_signers`](allowed_signers) publishes; to get listed, see [Enrolling as a tag signer](#enrolling-as-a-tag-signer). Tags made by `gh release create` or in the GitHub UI are unsigned and publish nothing. Pushing a tag needs the maintain or admin role.
 
-1. `git tag -s v4.18.1 -m "v4.18.1"`, then enter the YubiKey's PIN and touch it when it blinks. CI rejects a signature made without the PIN
+1. `git tag -s v4.18.1 -m "v4.18.1"`, then enter the YubiKey's PIN and touch it when it blinks. CI rejects a signature made without the PIN. Write a pre-release as `v4.18.1rc0`: the tag must match the version exactly, so CI rejects `v4.18.1-rc0`
 2. `git -c gpg.ssh.allowedSignersFile=allowed_signers verify-tag v4.18.1` must print `Good "git" signature for <your email>`. Anything else, including `No principal matched.`, means CI will reject the tag. The tag is still only local, so delete it with `git tag -d v4.18.1`, fix your setup and tag again
-3. `git push origin v4.18.1` within an hour. CI rejects a tag signed more than an hour before its run started, and that includes a re-run of the Main workflow.
+3. `git push origin v4.18.1` within an hour. CI rejects a tag signed more than an hour before its run started, and that includes a re-run of the Main workflow. It also rejects a tag signed more than 72 hours ago, so the approval and any re-run of the Release workflow must come before that.
 
 Tags cannot be moved or deleted. If you pushed an unsigned or stale tag by mistake, tag the next version instead.
 
+Never sign a `v*` tag with your enrolled key in a fork or any other copy of this repo. The signature does not say which repo it is for, so CI here would accept that tag if someone pushed it to this repo.
+
 ### Step 3: Monitor pipeline
 1. Monitor the CICD pipeline
-	1. When all tests pass, the Release workflow run `Release <tag> at <commit>` checks the tag signature. It then builds the tagged commit again and checks that its wheels match the ones the Main run built. Only a tag that passes both asks a member of `@weaviate/core` other than you to approve the `pypi` deployment. The run's summary names the signer, and the approver checks tag, commit and signer before approving. If the wheels do not match, a job of the Main run may have replaced its files, so tell `@weaviate/core` before you tag the next version. Re-running the Release run compares the same files and fails again
+	1. When all tests pass, the Release workflow run `Release <tag> at <commit>` checks the tag signature. It then builds the tagged commit again and checks that its wheels match the ones the Main run built. Only a tag that passes both asks a member of `@weaviate/core` other than you to approve the `pypi` deployment. The run's summary names the signer and who pushed the tag. Before approving, the approver checks the tag, the commit and the signer, and asks the signer if someone else pushed the tag. If the wheels do not match, a job of the Main run may have replaced its files, so tell `@weaviate/core` before you tag the next version. Re-running the Release run compares the same files and fails again
 	2. After approval it checks the signature again, publishes to PyPI and creates a draft GitHub release; publish that draft
 
 ### Notes:

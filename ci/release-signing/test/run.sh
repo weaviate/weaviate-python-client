@@ -234,6 +234,12 @@ T=$(date +%s)
 GIT_COMMITTER_DATE="$T +0100" fake_tag v-dated "$W/pin.key"
 expect accept "CI started 59 minutes after signing" STARTED_AT=$((T + 3540)) v-dated
 expect reject "CI (re-)started 61 minutes after signing" STARTED_AT=$((T + 3660)) v-dated
+# The Release run is re-run later, with the start time of its first attempt.
+for hours in 71 73; do
+  S=$((T - hours * 3600)); want=accept; [[ $hours -le 72 ]] || want=reject
+  GIT_COMMITTER_DATE="$S +0000" fake_tag "v-${hours}h" "$W/pin.key"
+  expect "$want" "re-run $hours hours after signing" STARTED_AT=$((S + 600)) "v-${hours}h"
+done
 
 git commit -q --allow-empty -m "second"
 expect reject "tag points at a different commit than expected" v-pin "$(git rev-parse HEAD)"

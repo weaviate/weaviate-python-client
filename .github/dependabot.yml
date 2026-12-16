@@ -19,3 +19,7 @@ updates:
     directory: "/ci/release-signing"
     schedule:
       interval: "monthly"
+    # release.yaml installs these in the job that can publish to PyPI, so give
+    # others time to spot a malicious version first.
+    cooldown:
+      default-days: 14
