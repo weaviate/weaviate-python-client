@@ -1,0 +1,201 @@
+#!/usr/bin/env bash
+# Exercises verify-tag.sh without hardware, using software-emulated FIDO keys.
+# Needs: git, ssh-keygen, python3 with the `cryptography` package.
+set -uo pipefail
+
+HERE="$(cd "$(dirname "$0")" && pwd)"
+VERIFY="$HERE/../verify-tag.sh"
+CHECK_ALLOWLIST="$HERE/../check-allowlist.sh"
+CHECK_ATTEST="$HERE/../check-attestations.py"
+REPO_ALLOWLIST="$HERE/../../../allowed_signers"
+FAKE="$HERE/fake_sk.py"
+W="$(mktemp -d)"
+trap 'rm -rf "$W"' EXIT
+PASS=0; FAILED=0
+
+export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_SYSTEM=/dev/null
+
+git init -q -b main "$W/repo"
+cd "$W/repo" || exit 1
+git config user.name test; git config user.email test@example.com
+git commit -q --allow-empty -m "initial"
+
+# Keys: touch, no-touch, touch+PIN, an outsider, and a plain software SSH key.
+PUB_TOUCH="$(python3 "$FAKE" keygen "$W/touch.key" 01)"
+PUB_NOTOUCH="$(python3 "$FAKE" keygen "$W/notouch.key" 00)"
+PUB_PIN="$(python3 "$FAKE" keygen "$W/pin.key" 05)"
+PUB_OUTSIDER="$(python3 "$FAKE" keygen "$W/outsider.key" 01)"
+ssh-keygen -q -t ed25519 -N "" -f "$W/plain" -C plain
+PUB_PLAIN="$(cut -d' ' -f1,2 "$W/plain.pub")"
+
+cat > "$W/allowed" <<EOF
+# test allowlist
+alice@example.com namespaces="git" $PUB_TOUCH
+bob@example.com namespaces="git" $PUB_NOTOUCH
+carol@example.com namespaces="git" $PUB_PIN
+EOF
+{ cat "$W/allowed"; echo "mallory@example.com namespaces=\"git\" $PUB_PLAIN"; } > "$W/allowed_with_plain"
+# A software key whose trailing comment names an sk- key type.
+{ cat "$W/allowed"; echo "mallory@example.com namespaces=\"git\" $PUB_PLAIN sk-ssh-ed25519@openssh.com x"; } > "$W/allowed_disguised"
+{ cat "$W/allowed"; echo "mallory@example.com cert-authority,namespaces=\"git\" $PUB_TOUCH"; } > "$W/allowed_ca"
+# A valid-looking entry after a cert-authority prefix; only the ^ anchor stops it.
+{ cat "$W/allowed"; echo "p cert-authority $PUB_TOUCH x namespaces=\"git\" $PUB_TOUCH"; } > "$W/allowed_prefixed"
+# A plain key labelled as a FIDO key.
+{ cat "$W/allowed"; echo "mallory@example.com namespaces=\"git\" sk-ssh-ed25519@openssh.com ${PUB_PLAIN#* }"; } > "$W/allowed_mislabelled"
+# OpenSSH would drop this entry, so its signer could not sign.
+{ cat "$W/allowed"; echo "dave\"@example.com namespaces=\"git\" $PUB_OUTSIDER"; } > "$W/allowed_quote"
+
+fake_tag() { # <tag> <keyfile> [git tag args...]
+  local tag="$1" key="$2"; shift 2
+  [[ $# -gt 0 ]] || set -- -m "release $tag"
+  git -c gpg.format=ssh -c gpg.ssh.program="$FAKE" -c user.signingkey="$key" tag -s "$tag" "$@"
+}
+
+report() { # <want> <description> <rc> <output>
+  if { [[ "$1" == accept && $3 -eq 0 ]] || [[ "$1" == reject && $3 -ne 0 ]]; }; then
+    PASS=$((PASS+1)); printf 'ok    %-52s %s\n' "$2" "$(tail -1 <<<"$4" | cut -c1-90)"
+  else
+    FAILED=$((FAILED+1)); printf 'FAIL  %s (wanted %s)\n%s\n' "$2" "$1" "$4"
+  fi
+}
+
+expect() { # <accept|reject> <description> [VAR=value ...] <verify-tag.sh args...>
+  local want="$1" desc="$2" out rc; shift 2
+  local envs=()
+  while [[ $# -gt 0 && "$1" == *=* ]]; do envs+=("$1"); shift; done
+  out="$(env ALLOWED_SIGNERS="$W/allowed" ATTESTATIONS="$W/att" FIDO_CAS="$W/ca.pem" \
+    ${envs[@]+"${envs[@]}"} "$VERIFY" "$@" 2>&1)"; rc=$?
+  if [[ "$want" == reject && $rc -ne 0 ]] && ! grep -q '^REJECTED: ' <<<"$out"; then
+    FAILED=$((FAILED+1)); printf 'FAIL  %s (rejected without a REJECTED: line)\n%s\n' "$desc" "$out"
+    return
+  fi
+  report "$want" "$desc" "$rc" "$out"
+}
+
+expect_allowlist() { # <accept|reject> <description> <allowed_signers file>
+  local out rc
+  out="$("$CHECK_ALLOWLIST" "$3" 2>&1)"; rc=$?
+  report "$1" "$2" "$rc" "$out"
+}
+
+expect_attest() { # <accept|reject> <description> <allowed_signers file> <attestations dir>
+  local out rc
+  out="$(python3 "$CHECK_ATTEST" "$3" "$4" --cas "$W/ca.pem" 2>&1)"; rc=$?
+  report "$1" "$2" "$rc" "$out"
+}
+
+expect_allowlist accept "the repo's allowed_signers holds only FIDO keys" "$REPO_ALLOWLIST"
+expect_allowlist reject "allowlist with a plain software key" "$W/allowed_with_plain"
+expect_allowlist reject "allowlist with a software key, sk- type in comment" "$W/allowed_disguised"
+expect_allowlist reject "allowlist with a cert-authority entry" "$W/allowed_ca"
+expect_allowlist reject "allowlist entry behind a cert-authority prefix" "$W/allowed_prefixed"
+expect_allowlist reject "allowlist with a plain key labelled sk-" "$W/allowed_mislabelled"
+expect_allowlist reject "allowlist name with a double quote" "$W/allowed_quote"
+
+# Attestations from a test CA, standing in for Yubico's. The rogue CA has the
+# same name, so only its signature tells them apart.
+python3 "$FAKE" ca "$W/ca"; python3 "$FAKE" ca "$W/rogue"
+mkdir "$W/att"; printf 'test challenge' > "$W/att/challenge"
+for k in touch notouch pin; do
+  python3 "$FAKE" attest "$W/$k.key" "$W/ca" "$W/att/challenge" "$W/att/$k.attest"
+done
+variant() { cp -R "$W/att" "$W/att-$1"; echo "$W/att-$1"; }
+
+expect_attest accept "every allowlisted key has an attestation" "$W/allowed" "$W/att"
+d="$(variant missing)"; rm "$d/pin.attest"
+expect_attest reject "a key without an attestation" "$W/allowed" "$d"
+d="$(variant rogue)"
+python3 "$FAKE" attest "$W/pin.key" "$W/rogue" "$d/challenge" "$d/pin.attest"
+expect_attest reject "attestation from another CA of the same name" "$W/allowed" "$d"
+d="$(variant challenge)"; printf 'other challenge' > "$d/challenge"
+expect_attest reject "attestations over a different challenge" "$W/allowed" "$d"
+# A genuine attestation with the attested key swapped for a software key.
+d="$(variant swapped)"
+python3 "$FAKE" attest "$W/touch.key" "$W/ca" "$d/challenge" "$d/outsider.attest" "$W/outsider.key"
+{ cat "$W/allowed"; echo "mallory@example.com namespaces=\"git\" $PUB_OUTSIDER"; } > "$W/allowed_outsider"
+expect_attest reject "attestation with its key swapped for another" "$W/allowed_outsider" "$d"
+d="$(variant junk)"; printf 'junk' > "$d/junk.attest"
+expect_attest reject "a broken attestation no key needs" "$W/allowed" "$d"
+# Left behind when its key was removed, it would let the key return unnoticed.
+d="$(variant orphan)"
+python3 "$FAKE" attest "$W/outsider.key" "$W/ca" "$d/challenge" "$d/outsider.attest"
+expect_attest reject "a valid attestation no key needs" "$W/allowed" "$d"
+expect_attest accept "the same attestation once its key is listed" "$W/allowed_outsider" "$d"
+
+fake_tag v-touch "$W/touch.key"
+expect accept "allowlisted FIDO key, touched" v-touch
+expect accept "tag points at the expected commit" v-touch "$(git rev-parse HEAD)"
+
+# Without overrides, as in CI, the allowlist is allowed_signers at the repo root
+# and the attestations and CAs sit next to the script.
+TREE="$W/tree/ci/release-signing"
+mkdir -p "$TREE"
+cp "$HERE/../verify-tag.sh" "$HERE/../check-allowlist.sh" "$HERE/../sk_flags.py" "$CHECK_ATTEST" "$TREE/"
+cp "$W/allowed" "$W/tree/allowed_signers"
+cp -R "$W/att" "$TREE/attestations"
+cp "$W/ca.pem" "$TREE/yubico-fido-cas.pem"
+out="$(env -u ALLOWED_SIGNERS -u ATTESTATIONS -u FIDO_CAS "$TREE/verify-tag.sh" v-touch 2>&1)"; rc=$?
+report accept "default allowlist, attestations and CAs" "$rc" "$out"
+rm "$TREE/attestations/touch.attest"
+out="$(env -u ALLOWED_SIGNERS -u ATTESTATIONS -u FIDO_CAS "$TREE/verify-tag.sh" v-touch 2>&1)"; rc=$?
+report reject "default attestations dir lacks the signer's key" "$rc" "$out"
+
+fake_tag v-nested "$W/touch.key" -m "nested" v-touch 2>/dev/null
+expect reject "signed tag pointing at another tag" v-nested
+
+# git tag refuses this object; only a hand-written one gets here.
+printf 'object %s\ntype commit\ntag v-tree\ntagger test <test@example.com> %s +0000\n\nforged\n' \
+  "$(git rev-parse 'HEAD^{tree}')" "$(date +%s)" > "$W/tree-tag"
+git update-ref refs/tags/v-tree "$(git hash-object -t tag -w --literally "$W/tree-tag")" 2>/dev/null
+expect reject "tag object says commit but points at a tree" v-tree
+
+fake_tag v-notouch "$W/notouch.key"
+expect reject "allowlisted FIDO key, no touch flag" v-notouch
+
+fake_tag v-outsider "$W/outsider.key"
+expect reject "FIDO key not on the allowlist" v-outsider
+expect reject "allowlisted fake FIDO key without attestation" ALLOWED_SIGNERS="$W/allowed_outsider" v-outsider
+
+git -c gpg.format=ssh -c user.signingkey="$W/plain" tag -s v-plain -m "release"
+expect reject "plain software SSH key" v-plain
+out="$(git cat-file tag v-plain | python3 "$HERE/../sk_flags.py" 2>&1)"; rc=$?
+report reject "sk_flags.py: plain (non-FIDO) signature type" "$rc" "$out"
+expect reject "plain software key added to allowlist" ALLOWED_SIGNERS="$W/allowed_with_plain" v-plain
+expect reject "good tag, but allowlist has a software key" ALLOWED_SIGNERS="$W/allowed_with_plain" v-touch
+
+git tag v-lightweight
+expect reject "lightweight (unsigned) tag" v-lightweight
+
+git tag -a v-unsigned -m "annotated, unsigned"
+expect reject "annotated but unsigned tag" v-unsigned
+
+git update-ref refs/tags/v-renamed "$(git rev-parse refs/tags/v-touch)"
+expect reject "signed tag object pushed under another name" v-renamed
+
+# git verifies the last signature block; a touched one pasted into the message
+# must not stand in for the untouched signature git checked.
+{ echo "release"; echo; git cat-file tag v-touch | sed -n '/^-----BEGIN SSH SIGNATURE-----/,/^-----END SSH SIGNATURE-----/p'; } > "$W/msg"
+fake_tag v-embedded "$W/notouch.key" --cleanup=verbatim -F "$W/msg"
+expect reject "no-touch signature, touched one pasted in message" v-embedded
+
+expect reject "touch-only signature when PIN is required" REQUIRE_UV=1 v-touch
+expect reject "REQUIRE_UV set to something other than 0 or 1" REQUIRE_UV=true v-touch
+fake_tag v-pin "$W/pin.key"
+expect accept "touch+PIN signature when PIN is required" REQUIRE_UV=1 v-pin
+
+# git takes the tagger date from GIT_COMMITTER_DATE.
+GIT_COMMITTER_DATE="1136073600 +0000" fake_tag v-2006 "$W/touch.key"
+expect reject "tag signed in 2006" v-2006
+GIT_COMMITTER_DATE="1924992000 +0000" fake_tag v-2031 "$W/touch.key"
+expect reject "tag dated 2031" v-2031
+T=$(date +%s)
+GIT_COMMITTER_DATE="$T +0100" fake_tag v-dated "$W/touch.key"
+expect accept "CI started 59 minutes after signing" STARTED_AT=$((T + 3540)) v-dated
+expect reject "CI (re-)started 61 minutes after signing" STARTED_AT=$((T + 3660)) v-dated
+
+git commit -q --allow-empty -m "second"
+expect reject "tag points at a different commit than expected" v-touch "$(git rev-parse HEAD)"
+
+echo
+echo "$PASS passed, $FAILED failed"
+[[ $FAILED -eq 0 ]]

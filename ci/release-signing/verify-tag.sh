@@ -1,0 +1,84 @@
+#!/usr/bin/env bash
+# Decide whether a pushed release tag was signed, with a YubiKey touch, by a key
+# in allowed_signers. release.yaml runs this from main before it publishes.
+#
+# Usage: verify-tag.sh <tag-name> [expected-commit-sha]
+# Run from inside the repo that holds the tag.
+#
+# Environment:
+#   ALLOWED_SIGNERS   allowlist file (default: allowed_signers at the repo root)
+#   ATTESTATIONS      attestation dir (default: attestations next to this script)
+#   FIDO_CAS          CAs an attestation must chain to (default: yubico-fido-cas.pem)
+#   REQUIRE_UV        0 or 1; 1 also requires the PIN flag (default 0)
+#   STARTED_AT        Unix time the tag's CI run started (default: now)
+#
+# Needs python3 with the `cryptography` package.
+set -euo pipefail
+
+TAG="${1:?usage: verify-tag.sh <tag-name> [expected-commit-sha]}"
+EXPECT_SHA="${2:-}"
+HERE="$(cd "$(dirname "$0")" && pwd)"
+ALLOWED="${ALLOWED_SIGNERS:-$HERE/../../allowed_signers}"
+ATTEST_DIR="${ATTESTATIONS:-$HERE/attestations}"
+CAS="${FIDO_CAS:-$HERE/yubico-fido-cas.pem}"
+REQUIRE_UV="${REQUIRE_UV:-0}"
+STARTED_AT="${STARTED_AT:-$(date +%s)}"
+REF="refs/tags/$TAG"
+MAX_AGE=3600   # the signer guide tells signers to push within an hour
+MAX_DRIFT=300  # a signer's clock may run this far ahead of GitHub's
+
+fail() { echo "REJECTED: $*" >&2; exit 1; }
+
+[[ "$STARTED_AT" =~ ^[0-9]+$ ]] || fail "STARTED_AT '$STARTED_AT' is not a Unix time"
+# Any other value, such as "true", would silently skip the PIN check.
+[[ "$REQUIRE_UV" =~ ^[01]$ ]] || fail "REQUIRE_UV '$REQUIRE_UV' is not 0 or 1"
+
+# 1. The allowlist holds only FIDO keys, each proven by an attestation to come
+#    from a YubiKey, else refuse to run at all. A software key can take the
+#    sk- text shape and set the touch flag itself.
+"$HERE/check-allowlist.sh" "$ALLOWED" >/dev/null
+python3 "$HERE/check-attestations.py" "$ALLOWED" "$ATTEST_DIR" --cas "$CAS" >/dev/null
+
+# 2. It must be an annotated tag object (lightweight tags cannot be signed),
+#    named what the ref says, pointing at the commit we were told about.
+[[ "$(git cat-file -t "$REF" 2>/dev/null)" == "tag" ]] \
+  || fail "$TAG is not an annotated tag"
+TAG_BODY="$(git cat-file tag "$REF")"
+[[ "$(sed -n 's/^type //p' <<<"$TAG_BODY" | head -1)" == "commit" ]] \
+  || fail "$TAG does not point at a commit"
+[[ "$(sed -n 's/^tag //p' <<<"$TAG_BODY" | head -1)" == "$TAG" ]] \
+  || fail "tag object was signed under a different name than $TAG"
+# A forged object can say "type commit" and point at a tree.
+SHA="$(git rev-parse -q --verify "$REF^{commit}" 2>/dev/null)" \
+  || fail "$TAG does not point at a commit"
+[[ -z "$EXPECT_SHA" || "$SHA" == "$EXPECT_SHA" ]] \
+  || fail "tag points at $SHA, expected $EXPECT_SHA"
+
+# 3. Cryptographic check against the allowlist.
+VERIFY_OUT="$(git -c gpg.ssh.allowedSignersFile="$ALLOWED" verify-tag "$REF" 2>&1)" \
+  || fail "signature not accepted: $VERIFY_OUT"
+SIGNER="$(sed -n 's/^Good "git" signature for \(.*\) with .*/\1/p' <<<"$VERIFY_OUT" | head -1)"
+[[ -n "$SIGNER" ]] || fail "could not identify signer: $VERIFY_OUT"
+
+# 4. The signature must carry the touch flag (and the PIN flag if required).
+#    ssh-keygen -Y verify does not check either.
+UV_ARG=()
+[[ "$REQUIRE_UV" == "1" ]] && UV_ARG=(--require-uv)
+FLAGS_OUT="$(python3 "$HERE/sk_flags.py" ${UV_ARG[@]+"${UV_ARG[@]}"} <<<"$TAG_BODY" 2>&1)" \
+  || fail "$FLAGS_OUT"
+
+# 5. CI started within an hour of signing, so a signed tag abandoned on a
+#    laptop or an old tag's re-run publishes nothing. The tagger date is part
+#    of what the signer signed. Only the header counts, not the message.
+TAGGED_AT="$(sed -n -e '/^$/q' -e 's/^tagger .*> \([0-9][0-9]*\) [-+][0-9][0-9][0-9][0-9]$/\1/p' <<<"$TAG_BODY")"
+[[ -n "$TAGGED_AT" ]] || fail "$TAG has no tagger date"
+AGE=$((10#$STARTED_AT - 10#$TAGGED_AT))
+(( AGE <= MAX_AGE )) \
+  || fail "$TAG was signed $((AGE / 60)) minutes before its CI run started, over the limit of $((MAX_AGE / 60)); tag the next version"
+(( AGE >= -MAX_DRIFT )) \
+  || fail "$TAG is dated $((-AGE / 60)) minutes after its CI run started; check your clock and tag the next version"
+
+echo "ACCEPTED: $TAG -> $SHA"
+echo "  signer: $SIGNER"
+echo "  $FLAGS_OUT"
+echo "  signed $((AGE / 60)) minutes before its CI run started"

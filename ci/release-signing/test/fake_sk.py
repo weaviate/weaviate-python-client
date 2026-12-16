@@ -1,0 +1,184 @@
+#!/usr/bin/env python3
+"""Software stand-in for a FIDO key, for tests only.
+
+Lets the test suite produce "sk-ssh-ed25519" signatures without hardware, with
+any flags it likes. It also shows why enrolment needs attestation: nothing in
+the key format itself proves a real YubiKey was involved.
+
+  fake_sk.py keygen <keyfile> [flags-hex]     write key, print public key line
+  fake_sk.py -Y sign -n <ns> -f <keyfile> <file>
+                                              drop-in for git's gpg.ssh.program
+  fake_sk.py ca <prefix>                      write a test CA, <prefix>.key/.pem
+  fake_sk.py attest <keyfile> <ca-prefix> <challenge-file> <out> [<other-keyfile>]
+                                              write an ssh-sk-attest-v01 file as
+                                              ssh-keygen -O write-attestation does;
+                                              with <other-keyfile>, put that key in
+                                              the authenticator data after signing
+"""
+
+import base64
+import datetime
+import hashlib
+import json
+import os
+import struct
+import sys
+import textwrap
+
+from cryptography import x509
+from cryptography.hazmat.primitives import hashes, serialization
+from cryptography.hazmat.primitives.asymmetric import ec, rsa
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+from cryptography.x509.oid import NameOID
+
+KEY_TYPE = b"sk-ssh-ed25519@openssh.com"
+APPLICATION = b"ssh:"
+
+
+def s(b):
+    return struct.pack(">I", len(b)) + b
+
+
+def load(path):
+    with open(path) as f:
+        k = json.load(f)
+    return Ed25519PrivateKey.from_private_bytes(bytes.fromhex(k["seed"])), k["flags"]
+
+
+def pub_blob(priv):
+    raw = priv.public_key().public_bytes(serialization.Encoding.Raw, serialization.PublicFormat.Raw)
+    return s(KEY_TYPE) + s(raw) + s(APPLICATION)
+
+
+def keygen(path, flags):
+    seed = os.urandom(32)
+    with open(path, "w") as f:
+        json.dump({"seed": seed.hex(), "flags": flags}, f)
+    priv = Ed25519PrivateKey.from_private_bytes(seed)
+    print(f"{KEY_TYPE.decode()} {base64.b64encode(pub_blob(priv)).decode()}")
+
+
+def sign(keyfile, namespace, target):
+    priv, flags = load(keyfile)
+    with open(target, "rb") as f:
+        message = f.read()
+    hash_alg = b"sha512"
+    signed_data = (
+        b"SSHSIG" + s(namespace) + s(b"") + s(hash_alg) + s(hashlib.sha512(message).digest())
+    )
+    counter = 1
+    # What a FIDO authenticator signs: rpIdHash || flags || counter || msgHash
+    authenticator_input = (
+        hashlib.sha256(APPLICATION).digest()
+        + bytes([flags])
+        + struct.pack(">I", counter)
+        + hashlib.sha256(signed_data).digest()
+    )
+    raw_sig = priv.sign(authenticator_input)
+    sig_blob = s(KEY_TYPE) + s(raw_sig) + bytes([flags]) + struct.pack(">I", counter)
+    envelope = (
+        b"SSHSIG"
+        + struct.pack(">I", 1)
+        + s(pub_blob(priv))
+        + s(namespace)
+        + s(b"")
+        + s(hash_alg)
+        + s(sig_blob)
+    )
+    body = "\n".join(textwrap.wrap(base64.b64encode(envelope).decode(), 70))
+    with open(target + ".sig", "w") as f:
+        f.write(f"-----BEGIN SSH SIGNATURE-----\n{body}\n-----END SSH SIGNATURE-----\n")
+
+
+def make_cert(subject_cn, issuer, public_key, signing_key, is_ca):
+    now = datetime.datetime.now(datetime.timezone.utc)
+    builder = (
+        x509.CertificateBuilder()
+        .subject_name(x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, subject_cn)]))
+        .issuer_name(issuer)
+        .public_key(public_key)
+        .serial_number(x509.random_serial_number())
+        .not_valid_before(now - datetime.timedelta(days=1))
+        .not_valid_after(now + datetime.timedelta(days=1))
+    )
+    if is_ca:
+        builder = builder.add_extension(x509.BasicConstraints(ca=True, path_length=0), True)
+    return builder.sign(signing_key, hashes.SHA256())
+
+
+def ca(prefix):
+    # RSA like Yubico's CAs. Every test CA has the same name, so a certificate
+    # from another one fails on its signature, not on its issuer name.
+    key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+    name = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, "Test FIDO CA")])
+    with open(prefix + ".key", "wb") as f:
+        f.write(
+            key.private_bytes(
+                serialization.Encoding.PEM,
+                serialization.PrivateFormat.PKCS8,
+                serialization.NoEncryption(),
+            )
+        )
+    with open(prefix + ".pem", "wb") as f:
+        cert = make_cert("Test FIDO CA", name, key.public_key(), key, True)
+        f.write(cert.public_bytes(serialization.Encoding.PEM))
+
+
+def authenticator_data(keyfile):
+    priv, _ = load(keyfile)
+    raw = priv.public_key().public_bytes(serialization.Encoding.Raw, serialization.PublicFormat.Raw)
+    # COSE_Key {1: 1 (OKP), 3: -8 (EdDSA), -1: 6 (Ed25519), -2: <32-byte key>}
+    cose = bytes([0xA4, 0x01, 0x01, 0x03, 0x27, 0x20, 0x06, 0x21, 0x58, 0x20]) + raw
+    cred_id = hashlib.sha256(raw).digest()
+    # rpIdHash || flags (user present, attested data) || counter || aaguid || credential
+    return (
+        hashlib.sha256(APPLICATION).digest()
+        + bytes([0x41])
+        + struct.pack(">I", 0)
+        + bytes(16)
+        + struct.pack(">H", len(cred_id))
+        + cred_id
+        + cose
+    )
+
+
+def attest(keyfile, ca_prefix, challenge_file, out, other_keyfile=None):
+    with open(ca_prefix + ".key", "rb") as f:
+        ca_key = serialization.load_pem_private_key(f.read(), None)
+    with open(ca_prefix + ".pem", "rb") as f:
+        ca_cert = x509.load_pem_x509_certificate(f.read())
+    with open(challenge_file, "rb") as f:
+        challenge = f.read()
+    leaf = ec.generate_private_key(ec.SECP256R1())
+    cert = make_cert("Test FIDO EE", ca_cert.subject, leaf.public_key(), ca_key, False)
+    signed = authenticator_data(keyfile)
+    # Packed attestation, as libfido2 asks for: sign authData || SHA-256(challenge).
+    sig = leaf.sign(signed + hashlib.sha256(challenge).digest(), ec.ECDSA(hashes.SHA256()))
+    shown = authenticator_data(other_keyfile) if other_keyfile else signed
+    with open(out, "wb") as f:
+        f.write(
+            s(b"ssh-sk-attest-v01")
+            + s(cert.public_bytes(serialization.Encoding.DER))
+            + s(sig)
+            + s(bytes([0x58, len(shown)]) + shown)  # CBOR byte string, under 256 bytes
+            + struct.pack(">I", 0)
+            + s(b"")
+        )
+
+
+def main():
+    a = sys.argv[1:]
+    if a and a[0] == "keygen":
+        keygen(a[1], int(a[2], 16) if len(a) > 2 else 0x01)
+    elif a and a[0] == "ca":
+        ca(a[1])
+    elif a and a[0] == "attest" and len(a) in (5, 6):
+        attest(*a[1:])
+    elif "-Y" in a and a[a.index("-Y") + 1] == "sign":
+        sign(a[a.index("-f") + 1], a[a.index("-n") + 1].encode(), a[-1])
+    else:
+        sys.exit(f"fake_sk: unsupported invocation: {a}")
+
+
+if __name__ == "__main__":
+    main()

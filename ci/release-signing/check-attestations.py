@@ -1,0 +1,256 @@
+#!/usr/bin/env python3
+"""Exit non-zero unless a YubiKey attestation proves every allowed_signers key.
+
+Usage: check-attestations.py <allowed_signers> <attestations-dir> [--cas <pem>]
+
+A key passes only if some <attestations-dir>/*.attest file, written by
+`ssh-keygen -O challenge=<attestations-dir>/challenge -O write-attestation=...`
+when the key was generated, meets all of these:
+  - its certificate was issued by a CA in --cas (default: yubico-fido-cas.pem
+    next to this script);
+  - that certificate's key signed the authenticator data together with the
+    SHA-256 of the challenge file, as OpenSSH asks the YubiKey to;
+  - the authenticator data holds the key's public key and application.
+Every .attest file must prove some key, so removing a key means removing its
+file too, and adding the key back needs the file back in the same diff.
+
+Without this, a software key can pose as a FIDO key; see test/fake_sk.py.
+"""
+
+import base64
+import glob
+import hashlib
+import os
+import struct
+import sys
+
+from cryptography import x509
+from cryptography.exceptions import InvalidSignature
+from cryptography.hazmat.primitives import hashes
+from cryptography.hazmat.primitives.asymmetric import ec
+
+ED25519 = b"sk-ssh-ed25519@openssh.com"
+ECDSA = b"sk-ecdsa-sha2-nistp256@openssh.com"
+# COSE_Key fields each key type must carry: kty, alg and crv.
+COSE_TYPE = {ED25519: {1: 1, 3: -8, -1: 6}, ECDSA: {1: 2, 3: -7, -1: 1}}
+FLAG_AT = 0x40  # authenticator data holds attested credential data
+CURVE_HASH = {"secp256r1": hashes.SHA256, "secp384r1": hashes.SHA384}
+
+
+class Reject(Exception):
+    pass
+
+
+class Reader:
+    def __init__(self, buf):
+        self.buf, self.pos = buf, 0
+
+    def take(self, n):
+        if self.pos + n > len(self.buf):
+            raise Reject("truncated")
+        out = self.buf[self.pos : self.pos + n]
+        self.pos += n
+        return out
+
+    def u32(self):
+        return struct.unpack(">I", self.take(4))[0]
+
+    def string(self):
+        return self.take(self.u32())
+
+    def end(self):
+        if self.pos != len(self.buf):
+            raise Reject("trailing bytes")
+
+
+def cbor(buf, pos):
+    """Decode the CBOR item at pos, return (value, next pos). Enough for a COSE key."""
+    if pos >= len(buf):
+        raise Reject("truncated CBOR")
+    major, info = buf[pos] >> 5, buf[pos] & 0x1F
+    pos += 1
+    if info < 24:
+        n = info
+    elif info <= 27:
+        size = 1 << (info - 24)
+        if pos + size > len(buf):
+            raise Reject("truncated CBOR")
+        n, pos = int.from_bytes(buf[pos : pos + size], "big"), pos + size
+    else:
+        raise Reject("indefinite-length CBOR")
+    if major == 0:
+        return n, pos
+    if major == 1:
+        return -1 - n, pos
+    if major in (2, 3):
+        if pos + n > len(buf):
+            raise Reject("truncated CBOR")
+        value = bytes(buf[pos : pos + n])
+        return (value if major == 2 else value.decode("utf-8", "replace")), pos + n
+    if major == 4:
+        items = []
+        for _ in range(n):
+            item, pos = cbor(buf, pos)
+            items.append(item)
+        return items, pos
+    if major == 5:
+        out = {}
+        for _ in range(n):
+            key, pos = cbor(buf, pos)
+            if not isinstance(key, (int, str)) or key in out:
+                raise Reject("CBOR map with a bad or repeated key")
+            out[key], pos = cbor(buf, pos)
+        return out, pos
+    raise Reject(f"unexpected CBOR major type {major}")
+
+
+def parse_ssh_key(blob):
+    """Return (type, public key bytes as COSE holds them, application)."""
+    r = Reader(blob)
+    key_type = r.string()
+    if key_type == ED25519:
+        point = r.string()
+    elif key_type == ECDSA:
+        if r.string() != b"nistp256":
+            raise Reject("ecdsa-sk key is not on nistp256")
+        point = r.string()
+    else:
+        raise Reject(f"{key_type!r} is not a FIDO key type")
+    application = r.string()
+    r.end()
+    return key_type, point, application
+
+
+def cose_point(cose, key_type):
+    if not isinstance(cose, dict) or any(cose.get(k) != v for k, v in COSE_TYPE[key_type].items()):
+        return None
+    if key_type == ED25519:
+        return cose.get(-2)
+    x, y = cose.get(-2), cose.get(-3)
+    return b"\x04" + x + y if isinstance(x, bytes) and isinstance(y, bytes) else None
+
+
+def read_attestation(path, cas, challenge):
+    """Verify one .attest file, return (rpIdHash, COSE public key) it attests."""
+    with open(path, "rb") as f:
+        r = Reader(f.read())
+    version = r.string()
+    if version != b"ssh-sk-attest-v01":
+        raise Reject(f"format {version!r}; generate the key with OpenSSH 8.7 or later")
+    cert_der, signature, wrapped = r.string(), r.string(), r.string()
+    r.u32()  # reserved flags
+    r.string()  # reserved
+    r.end()
+
+    try:
+        cert = x509.load_der_x509_certificate(cert_der)
+    except ValueError as e:
+        raise Reject(f"unreadable certificate: {e}") from None
+    for ca in cas:
+        try:
+            cert.verify_directly_issued_by(ca)
+            break
+        except (ValueError, TypeError, InvalidSignature):
+            continue
+    else:
+        raise Reject(
+            f"certificate not issued by a Yubico FIDO CA (issuer {cert.issuer.rfc4514_string()})"
+        )
+
+    auth_data, end = cbor(wrapped, 0)
+    if not isinstance(auth_data, bytes) or end != len(wrapped):
+        raise Reject("authenticator data is not one CBOR byte string")
+    key = cert.public_key()
+    if not isinstance(key, ec.EllipticCurvePublicKey) or key.curve.name not in CURVE_HASH:
+        raise Reject("attestation certificate key is not P-256 or P-384")
+    try:
+        key.verify(
+            signature,
+            auth_data + hashlib.sha256(challenge).digest(),
+            ec.ECDSA(CURVE_HASH[key.curve.name]()),
+        )
+    except InvalidSignature:
+        # OpenSSH 8.4 to 8.6 sign the raw challenge, not its SHA-256.
+        raise Reject(
+            "signature does not cover this authenticator data and challenge; "
+            "was the key generated with OpenSSH 8.7 or later and "
+            "-O challenge=<attestations-dir>/challenge?"
+        ) from None
+
+    # rpIdHash(32) flags(1) signCount(4) aaguid(16) credIdLen(2) credId COSE_Key
+    if len(auth_data) < 55 or not auth_data[32] & FLAG_AT:
+        raise Reject("authenticator data holds no credential")
+    (cred_id_len,) = struct.unpack(">H", auth_data[53:55])
+    cose, _ = cbor(auth_data, 55 + cred_id_len)
+    return auth_data[:32], cose
+
+
+def main():
+    args = sys.argv[1:]
+    cas_path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "yubico-fido-cas.pem")
+    if len(args) == 4 and args[2] == "--cas":
+        cas_path = args[3]
+    elif len(args) != 2:
+        sys.exit("usage: check-attestations.py <allowed_signers> <attestations-dir> [--cas <pem>]")
+    allowed, attest_dir = args[:2]
+
+    try:
+        with open(cas_path, "rb") as f:
+            cas = x509.load_pem_x509_certificates(f.read())
+        with open(os.path.join(attest_dir, "challenge"), "rb") as f:
+            challenge = f.read()
+    except OSError as e:
+        sys.exit(f"REJECTED: {e}")
+
+    errors, attested, used = [], [], set()
+    for path in sorted(glob.glob(os.path.join(attest_dir, "*.attest"))):
+        try:
+            attested.append((os.path.basename(path), *read_attestation(path, cas, challenge)))
+        except Reject as e:
+            errors.append(f"{os.path.basename(path)}: {e}")
+
+    keys = 0
+    with open(allowed) as f:
+        for n, line in enumerate(f, 1):
+            line = line.strip()
+            if not line or line.startswith("#"):
+                continue
+            fields = line.split(" ")
+            try:
+                if len(fields) != 4:
+                    raise Reject("not '<email> namespaces=\"git\" <type> <key>'")
+                key_type, point, application = parse_ssh_key(
+                    base64.b64decode(fields[3], validate=True)
+                )
+                if fields[2].encode() != key_type:
+                    raise Reject("key type label does not match the key")
+            except (Reject, ValueError) as e:
+                errors.append(f"allowlist line {n}: {e}")
+                continue
+            keys += 1
+            rp_id_hash = hashlib.sha256(application).digest()
+            proofs = {
+                name
+                for name, rp, cose in attested
+                if rp == rp_id_hash and cose_point(cose, key_type) == point
+            }
+            if not proofs:
+                errors.append(
+                    f"allowlist line {n} ({fields[0]}): no attestation in {attest_dir} "
+                    "proves this key was generated on a YubiKey"
+                )
+            used |= proofs
+
+    for name, _, _ in attested:
+        if name not in used:
+            errors.append(f"{name}: proves no key in {allowed}; delete it with its key")
+
+    for e in errors:
+        print(f"REJECTED: {e}", file=sys.stderr)
+    if errors:
+        sys.exit(1)
+    print(f"attestations OK: {keys} keys in {allowed}")
+
+
+if __name__ == "__main__":
+    main()

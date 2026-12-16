@@ -59,6 +59,21 @@ jobs:
           cd docs
           python -m sphinx -T -b html -d _build/doctrees -D language=en . html
 
+  release-signing:
+    name: Test release tag verification
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
+        with:
+          python-version: "3.11"
+      # The tests sign with software-emulated FIDO keys, so need no YubiKey.
+      - run: pip install --require-hashes -r ci/release-signing/requirements.txt
+      - run: ci/release-signing/test/run.sh
+      - name: Every key in allowed_signers was generated on a YubiKey
+        run: ci/release-signing/check-attestations.py allowed_signers ci/release-signing/attestations
+
   type-checking:
     name: Run Type Checking
     runs-on: ubuntu-latest
@@ -332,14 +347,8 @@ jobs:
         uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
         with:
           python-version: "3.11"
-      # release.yaml publishes this job's artifact, so it installs only build.
-      - run: pip install build
       - name: Build distributions (base client + grpc-web companion)
-        # weaviate-client-web is wheel-only: its version comes from git tags, which an
-        # sdist lacks.
-        run: |
-          python -m build
-          python -m build --wheel --outdir dist packages/web
+        run: ci/build-dist.sh
       - name: Assert both packages carry the same version
         # weaviate-client-web pins weaviate-client==<own version>; a mismatch leaves the
         # [grpc-web] extra unresolvable.

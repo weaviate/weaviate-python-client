@@ -1,3 +1,4 @@
 # Ci related folders
 /.github/ @weaviate/core
 /ci/ @weaviate/core
+/allowed_signers @weaviate/core

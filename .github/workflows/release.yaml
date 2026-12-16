@@ -1,7 +1,10 @@
 name: Release
+# The approval request and the run list show this name.
+run-name: Release ${{ github.event.workflow_run.head_branch }} at ${{ github.event.workflow_run.head_sha }}
 
 # Runs from main, never from the tagged commit, so whoever pushes the tag
 # can't change these checks. PyPI's Trusted Publisher names this file.
+# Only a tag signed with a YubiKey listed in allowed_signers publishes.
 on:
   workflow_run:
     workflows: [Main]
@@ -10,13 +13,105 @@ on:
 permissions: {}
 
 jobs:
-  # One job, so a re-run re-checks before it publishes.
-  publish:
+  # No environment, so a tag that fails these checks never asks the pypi
+  # approvers. Its summary names the signer for them.
+  verify:
     if: >-
       github.event.workflow_run.event == 'push' &&
       github.event.workflow_run.conclusion == 'success' &&
       github.event.workflow_run.path == '.github/workflows/main.yaml' &&
       startsWith(github.event.workflow_run.head_branch, 'v')
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    env: &tag-env
+      # The pusher picks the tag name: pass it via env, never into the script.
+      TAG: ${{ github.event.workflow_run.head_branch }}
+      HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
+      # Start of the Main run's latest attempt; a re-run of Main moves it.
+      RUN_STARTED_AT: ${{ github.event.workflow_run.run_started_at }}
+    # publish repeats each anchored step below through its alias.
+    steps:
+      - &checkout-main
+        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6
+        with:
+          ref: main
+          fetch-depth: 0
+          persist-credentials: false
+      - &setup-python
+        uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
+        with:
+          python-version: "3.11"
+      # verify-tag.sh checks each key's YubiKey attestation with cryptography.
+      # publish runs this too, so install only files whose hashes main pins.
+      - &install-requirements
+        run: pip install --require-hashes -r ci/release-signing/requirements.txt
+      # The scripts, allowed_signers and the attestations come from main, checked out above.
+      - &verify-tag
+        name: The tag is YubiKey-signed by an allowed signer within an hour and points at the tested commit
+        run: |
+          git fetch --no-tags origin "+refs/tags/${TAG}:refs/tags/${TAG}" \
+            || { echo "REJECTED: could not fetch tag $TAG from origin" >&2; exit 1; }
+          started_at=$(date -d "${RUN_STARTED_AT:?}" +%s)
+          out=$(STARTED_AT=$started_at ci/release-signing/verify-tag.sh "$TAG" "$HEAD_SHA")
+          echo "$out"
+          printf '```\n%s\n```\n' "$out" >> "$GITHUB_STEP_SUMMARY"
+      - &final-on-main
+        name: A final release's commit is on main's first-parent line
+        run: |
+          # Full ref name: git resolves a tag named origin/main before the branch.
+          # First parent only: a merged PR's own commits are on main too, but
+          # review covered only the merge.
+          if [[ $TAG =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            grep -qxF "$HEAD_SHA" <(git rev-list --first-parent refs/remotes/origin/main) || {
+              echo "REJECTED: $TAG is a final release, but $HEAD_SHA is not on main's first-parent line; tag the merge commit on main" >&2
+              exit 1
+            }
+          fi
+
+  # Builds the tagged commit again instead of publishing the Main run's files,
+  # which any job of that run can replace. Its wheels must match the Main run's,
+  # whose weaviate-client wheel test-package installed.
+  build:
+    needs: [verify]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      actions: read     # download the files from the Main run
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6
+        with:
+          ref: ${{ github.event.workflow_run.head_sha }}
+          fetch-depth: 0   # setuptools_scm reads the version from the tag
+          persist-credentials: false
+      - *setup-python
+      - run: ci/build-dist.sh
+      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8
+        with:
+          name: weaviate-python-client-dist
+          path: main-dist
+          run-id: ${{ github.event.workflow_run.id }}
+          github-token: ${{ github.token }}
+      - name: The wheels match the Main run's
+        run: |
+          for f in dist/*.whl; do
+            cmp "$f" "main-dist/${f#dist/}" || {
+              echo "::error::$f is missing from the Main run's files or differs from them. A Main-run job may have replaced them, or the build is not reproducible. Re-running this run compares the same files and fails again."
+              exit 1
+            }
+          done
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
+        with:
+          name: weaviate-python-client-dist
+          path: dist/*
+          retention-days: 30
+
+  # Verifies again: the approval can come after main changed allowed_signers,
+  # and a re-run of publish alone does not re-run verify.
+  publish:
+    needs: [build]
     runs-on: ubuntu-latest
     timeout-minutes: 10
     environment:
@@ -24,35 +119,21 @@ jobs:
       url: https://pypi.org/project/weaviate-client/
     permissions:
       contents: read
-      actions: read     # download the files from the Main run
       id-token: write   # Trusted Publishing
-    env:
-      # The pusher picks the tag name: pass it via env, never into the script.
-      TAG: ${{ github.event.workflow_run.head_branch }}
-      HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
+    env: *tag-env
     steps:
-      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6
-        with:
-          ref: main
-          fetch-depth: 0
-          persist-credentials: false
-      - name: The tag points at the tested commit; a final release's commit is on main
-        run: |
-          git fetch --no-tags origin "+refs/tags/${TAG}:refs/tags/${TAG}"
-          sha=$(git rev-parse "refs/tags/${TAG}^{commit}")
-          test "$sha" = "$HEAD_SHA"
-          if [[ $TAG =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
-            git merge-base --is-ancestor "$sha" origin/main
-          fi
+      - *checkout-main
+      - *setup-python
+      - *install-requirements
+      - *verify-tag
+      - *final-on-main
       - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8
         with:
           name: weaviate-python-client-dist
           path: dist
-          run-id: ${{ github.event.workflow_run.id }}
-          github-token: ${{ github.token }}
       - name: Only a tag on main publishes a final version
-        # Off main, the tagged commit's own main.yaml built these files, so check the
-        # versions they carry, not only the tag name.
+        # Off main, the tagged commit's own ci/build-dist.sh built these files, so
+        # check the versions they carry, not only the tag name.
         run: |
           final='^v[0-9]+\.[0-9]+\.[0-9]+$'
           pre='^[0-9]+(\.[0-9]+)*((a|b|rc)[0-9]+|\.dev[0-9]+)$'
@@ -72,14 +153,11 @@ jobs:
     timeout-minutes: 5
     permissions:
       contents: write   # create the draft release
-      actions: read     # download the files from the Main run
     steps:
       - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8
         with:
           name: weaviate-python-client-dist
           path: dist
-          run-id: ${{ github.event.workflow_run.id }}
-          github-token: ${{ github.token }}
       - uses: softprops/action-gh-release@de2c0eb89ae2a093876385947365aca7b0e5f844 # v1
         with:
           # github.ref is main here, so name the tag.

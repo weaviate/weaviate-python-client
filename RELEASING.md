@@ -13,18 +13,41 @@
 6. Pull main
 
 ### Step 2: Create release
-Option 1: With GH CLI
-1. `gh release create <VERSION_TAG>` (e.g. `gh release create v4.18.1`)
+Only a tag signed with a YubiKey listed in [`allowed_signers`](allowed_signers) publishes; to get listed, see [Enrolling as a tag signer](#enrolling-as-a-tag-signer). Tags made by `gh release create` or in the GitHub UI are unsigned and publish nothing. Pushing a tag needs the maintain or admin role.
 
-Option 2: With git + GH web UI
-1. git tag VERSION
-	- `git tag -a v4.18.1 -m "v4.18.1"
-2. `git push --tags`
-3. Create a release [from the GH repo](https://docs.github.com/en/repositories/releasing-projects-on-github/managing-releases-in-a-repository?tool=webui#creating-a-release)
+1. `git tag -s v4.18.1 -m "v4.18.1"`, then touch the YubiKey when it blinks
+2. `git -c gpg.ssh.allowedSignersFile=allowed_signers verify-tag v4.18.1` must print `Good "git" signature for <your email>`. Anything else, including `No principal matched.`, means CI will reject the tag. The tag is still only local, so delete it with `git tag -d v4.18.1`, fix your setup and tag again
+3. `git push origin v4.18.1` within an hour. CI rejects a tag signed more than an hour before its run started, and that includes a re-run of the Main workflow.
+
+Tags cannot be moved or deleted. If you pushed an unsigned or stale tag by mistake, tag the next version instead.
 
 ### Step 3: Monitor pipeline
 1. Monitor the CICD pipeline
-	1. When all tests pass, the release will be pushed to PyPI automatically
+	1. When all tests pass, the Release workflow run `Release <tag> at <commit>` checks the tag signature. It then builds the tagged commit again and checks that its wheels match the ones the Main run built. Only a tag that passes both asks a member of `@weaviate/core` other than you to approve the `pypi` deployment. The run's summary names the signer, and the approver checks tag, commit and signer before approving. If the wheels do not match, a job of the Main run may have replaced its files, so tell `@weaviate/core` before you tag the next version. Re-running the Release run compares the same files and fails again
+	2. After approval it checks the signature again, publishes to PyPI and creates a draft GitHub release; publish that draft
 
 ### Notes:
 - The package version is updated automatically (see setup.cfg)
+
+## Enrolling as a tag signer
+Each signer enrols two YubiKeys, a primary and a backup, so losing one does not lock them out. CI accepts a key in `allowed_signers` only together with an attestation file that proves the key was generated on a YubiKey. An attestation can only be written when the key is generated, so a key made without it must be made again. This needs OpenSSH 8.7 or later with FIDO support. The OpenSSH that ships with macOS has none, so on a Mac run `brew install openssh`, then `export PATH="$(brew --prefix openssh)/bin:$PATH"` in the shell you enrol from.
+
+From the repo root, plug in your primary YubiKey, run `label=primary` and do steps 1 and 2. Then plug in your backup YubiKey, run `label=backup` and do them again.
+1. Generate the key and its attestation, then touch the YubiKey when it blinks:
+   ```
+   key="$HOME/.ssh/id_ed25519_sk_release_${label}"
+   ssh-keygen -t ed25519-sk -f "$key" -C "$(git config user.email) release ${label}" \
+     -O challenge=ci/release-signing/attestations/challenge \
+     -O write-attestation="${key}.attestation"
+   ```
+2. Copy the attestation into the repo, then add a comment line naming you and the YubiKey to `allowed_signers`, followed by the key:
+   ```
+   cp "${key}.attestation" "ci/release-signing/attestations/$(git config user.email)-${label}.attest"
+   echo "# $(git config user.name), YubiKey ${label}" >> allowed_signers
+   echo "$(git config user.email) namespaces=\"git\" $(cut -d' ' -f1,2 "${key}.pub")" >> allowed_signers
+   ```
+3. Open a PR with `allowed_signers` and your two `.attest` files. CI checks each attestation against Yubico's FIDO CAs in `ci/release-signing/yubico-fido-cas.pem`, and two members of `@weaviate/core` approve it.
+
+To sign tags, in your clone run `git config gpg.format ssh` and `git config user.signingkey "$HOME/.ssh/id_ed25519_sk_release_primary.pub"`. On a Mac also run `git config gpg.ssh.program "$(brew --prefix openssh)/bin/ssh-keygen"`, since git otherwise signs with the macOS `ssh-keygen`. To sign with your backup YubiKey instead, run `git -c user.signingkey="$HOME/.ssh/id_ed25519_sk_release_backup.pub" tag -s v4.18.1 -m "v4.18.1"`.
+
+To remove a signer, delete their lines from `allowed_signers` and their `.attest` files; CI rejects an `.attest` file that proves no listed key.
