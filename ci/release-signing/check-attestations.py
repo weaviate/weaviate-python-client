@@ -4,13 +4,14 @@
 Usage: check-attestations.py <allowed_signers> <attestations-dir> [--cas <pem>]
 
 A key passes only if some <attestations-dir>/*.attest file, written by
-`ssh-keygen -O challenge=<attestations-dir>/challenge -O write-attestation=...`
-when the key was generated, meets all of these:
+`ssh-keygen -O verify-required -O challenge=<attestations-dir>/challenge
+-O write-attestation=...` when the key was generated, meets all of these:
   - its certificate was issued by a CA in --cas (default: yubico-fido-cas.pem
     next to this script);
   - that certificate's key signed the authenticator data together with the
     SHA-256 of the challenge file, as OpenSSH asks the YubiKey to;
-  - the authenticator data holds the key's public key and application.
+  - the authenticator data holds the key's public key and application;
+  - it also holds credProtect 3, so the YubiKey never signs without its PIN.
 Every .attest file must prove some key, so removing a key means removing its
 file too, and adding the key back needs the file back in the same diff.
 
@@ -34,6 +35,7 @@ ECDSA = b"sk-ecdsa-sha2-nistp256@openssh.com"
 # COSE_Key fields each key type must carry: kty, alg and crv.
 COSE_TYPE = {ED25519: {1: 1, 3: -8, -1: 6}, ECDSA: {1: 2, 3: -7, -1: 1}}
 FLAG_AT = 0x40  # authenticator data holds attested credential data
+FLAG_ED = 0x80  # authenticator data holds extensions
 CURVE_HASH = {"secp256r1": hashes.SHA256, "secp384r1": hashes.SHA384}
 
 
@@ -177,11 +179,16 @@ def read_attestation(path, cas, challenge):
             "-O challenge=<attestations-dir>/challenge?"
         ) from None
 
-    # rpIdHash(32) flags(1) signCount(4) aaguid(16) credIdLen(2) credId COSE_Key
+    # rpIdHash(32) flags(1) signCount(4) aaguid(16) credIdLen(2) credId COSE_Key extensions
     if len(auth_data) < 55 or not auth_data[32] & FLAG_AT:
         raise Reject("authenticator data holds no credential")
     (cred_id_len,) = struct.unpack(">H", auth_data[53:55])
-    cose, _ = cbor(auth_data, 55 + cred_id_len)
+    cose, pos = cbor(auth_data, 55 + cred_id_len)
+    # The PIN flag verify-tag.sh checks is not enough: whoever finds a YubiKey
+    # that has no PIN can set one, and then sign with any key lacking credProtect 3.
+    extensions = cbor(auth_data, pos)[0] if auth_data[32] & FLAG_ED else None
+    if not isinstance(extensions, dict) or extensions.get("credProtect") != 3:
+        raise Reject("credProtect is not 3; generate the key with -O verify-required")
     return auth_data[:32], cose
 
 

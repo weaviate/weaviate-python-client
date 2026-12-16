@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Exercises verify-tag.sh without hardware, using software-emulated FIDO keys.
-# Needs: git, ssh-keygen, python3 with the `cryptography` package.
+# Needs: git, ssh-keygen, python3 3.11 or later with the `cryptography` package.
 set -uo pipefail
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
@@ -18,13 +18,15 @@ export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_SYSTEM=/dev/null
 git init -q -b main "$W/repo"
 cd "$W/repo" || exit 1
 git config user.name test; git config user.email test@example.com
+git config maintenance.auto false  # it trips over the forged v-tree tag
 git commit -q --allow-empty -m "initial"
 
-# Keys: touch, no-touch, touch+PIN, an outsider, and a plain software SSH key.
+# Keys: touch only, PIN only, touch+PIN, an outsider (touch+PIN), and a plain
+# software SSH key.
 PUB_TOUCH="$(python3 "$FAKE" keygen "$W/touch.key" 01)"
-PUB_NOTOUCH="$(python3 "$FAKE" keygen "$W/notouch.key" 00)"
+PUB_NOTOUCH="$(python3 "$FAKE" keygen "$W/notouch.key" 04)"
 PUB_PIN="$(python3 "$FAKE" keygen "$W/pin.key" 05)"
-PUB_OUTSIDER="$(python3 "$FAKE" keygen "$W/outsider.key" 01)"
+PUB_OUTSIDER="$(python3 "$FAKE" keygen "$W/outsider.key" 05)"
 ssh-keygen -q -t ed25519 -N "" -f "$W/plain" -C plain
 PUB_PLAIN="$(cut -d' ' -f1,2 "$W/plain.pub")"
 
@@ -121,10 +123,19 @@ d="$(variant orphan)"
 python3 "$FAKE" attest "$W/outsider.key" "$W/ca" "$d/challenge" "$d/outsider.attest"
 expect_attest reject "a valid attestation no key needs" "$W/allowed" "$d"
 expect_attest accept "the same attestation once its key is listed" "$W/allowed_outsider" "$d"
+# Keys made without -O verify-required: no credProtect at all, and level 2,
+# which lets the YubiKey sign without the PIN when given the key handle.
+for level in 0 2; do
+  pub="$(python3 "$FAKE" keygen "$W/cp$level.key" 05 "$level")"
+  d="$(variant "cp$level")"
+  python3 "$FAKE" attest "$W/cp$level.key" "$W/ca" "$d/challenge" "$d/cp$level.attest"
+  { cat "$W/allowed"; echo "mallory@example.com namespaces=\"git\" $pub"; } > "$W/allowed_cp$level"
+  expect_attest reject "a key with credProtect $level instead of 3" "$W/allowed_cp$level" "$d"
+done
 
-fake_tag v-touch "$W/touch.key"
-expect accept "allowlisted FIDO key, touched" v-touch
-expect accept "tag points at the expected commit" v-touch "$(git rev-parse HEAD)"
+fake_tag v-pin "$W/pin.key"
+expect accept "allowlisted FIDO key, PIN and touch" v-pin
+expect accept "tag points at the expected commit" v-pin "$(git rev-parse HEAD)"
 
 # Without overrides, as in CI, the allowlist is allowed_signers at the repo root
 # and the attestations and CAs sit next to the script.
@@ -134,13 +145,16 @@ cp "$HERE/../verify-tag.sh" "$HERE/../check-allowlist.sh" "$HERE/../sk_flags.py"
 cp "$W/allowed" "$W/tree/allowed_signers"
 cp -R "$W/att" "$TREE/attestations"
 cp "$W/ca.pem" "$TREE/yubico-fido-cas.pem"
-out="$(env -u ALLOWED_SIGNERS -u ATTESTATIONS -u FIDO_CAS "$TREE/verify-tag.sh" v-touch 2>&1)"; rc=$?
+out="$(env -u ALLOWED_SIGNERS -u ATTESTATIONS -u FIDO_CAS "$TREE/verify-tag.sh" v-pin 2>&1)"; rc=$?
 report accept "default allowlist, attestations and CAs" "$rc" "$out"
-rm "$TREE/attestations/touch.attest"
-out="$(env -u ALLOWED_SIGNERS -u ATTESTATIONS -u FIDO_CAS "$TREE/verify-tag.sh" v-touch 2>&1)"; rc=$?
+echo 'raise SystemExit("REJECTED: planted base64.py ran")' > "$TREE/base64.py"
+out="$(env -u ALLOWED_SIGNERS -u ATTESTATIONS -u FIDO_CAS "$TREE/verify-tag.sh" v-pin 2>&1)"; rc=$?
+report accept "a base64.py next to the scripts is not imported" "$rc" "$out"
+rm "$TREE/attestations/pin.attest"
+out="$(env -u ALLOWED_SIGNERS -u ATTESTATIONS -u FIDO_CAS "$TREE/verify-tag.sh" v-pin 2>&1)"; rc=$?
 report reject "default attestations dir lacks the signer's key" "$rc" "$out"
 
-fake_tag v-nested "$W/touch.key" -m "nested" v-touch 2>/dev/null
+fake_tag v-nested "$W/pin.key" -m "nested" v-pin 2>/dev/null
 expect reject "signed tag pointing at another tag" v-nested
 
 # git tag refuses this object; only a hand-written one gets here.
@@ -161,7 +175,7 @@ expect reject "plain software SSH key" v-plain
 out="$(git cat-file tag v-plain | python3 "$HERE/../sk_flags.py" 2>&1)"; rc=$?
 report reject "sk_flags.py: plain (non-FIDO) signature type" "$rc" "$out"
 expect reject "plain software key added to allowlist" ALLOWED_SIGNERS="$W/allowed_with_plain" v-plain
-expect reject "good tag, but allowlist has a software key" ALLOWED_SIGNERS="$W/allowed_with_plain" v-touch
+expect reject "good tag, but allowlist has a software key" ALLOWED_SIGNERS="$W/allowed_with_plain" v-pin
 
 git tag v-lightweight
 expect reject "lightweight (unsigned) tag" v-lightweight
@@ -169,32 +183,49 @@ expect reject "lightweight (unsigned) tag" v-lightweight
 git tag -a v-unsigned -m "annotated, unsigned"
 expect reject "annotated but unsigned tag" v-unsigned
 
-git update-ref refs/tags/v-renamed "$(git rev-parse refs/tags/v-touch)"
+git update-ref refs/tags/v-renamed "$(git rev-parse refs/tags/v-pin)"
 expect reject "signed tag object pushed under another name" v-renamed
 
 # git verifies the last signature block; a touched one pasted into the message
 # must not stand in for the untouched signature git checked.
-{ echo "release"; echo; git cat-file tag v-touch | sed -n '/^-----BEGIN SSH SIGNATURE-----/,/^-----END SSH SIGNATURE-----/p'; } > "$W/msg"
+{ echo "release"; echo; git cat-file tag v-pin | sed -n '/^-----BEGIN SSH SIGNATURE-----/,/^-----END SSH SIGNATURE-----/p'; } > "$W/msg"
 fake_tag v-embedded "$W/notouch.key" --cleanup=verbatim -F "$W/msg"
 expect reject "no-touch signature, touched one pasted in message" v-embedded
 
-expect reject "touch-only signature when PIN is required" REQUIRE_UV=1 v-touch
-expect reject "REQUIRE_UV set to something other than 0 or 1" REQUIRE_UV=true v-touch
-fake_tag v-pin "$W/pin.key"
-expect accept "touch+PIN signature when PIN is required" REQUIRE_UV=1 v-pin
+fake_tag v-touch "$W/touch.key"
+expect reject "touch-only signature, PIN required by default" v-touch
+expect accept "touch-only signature with REQUIRE_UV=0" REQUIRE_UV=0 v-touch
+expect reject "REQUIRE_UV set to something other than 0 or 1" REQUIRE_UV=true v-pin
+
+# Unsigned bytes after the signature. The last one ends in an END line too.
+n=0
+for extra in '\n' '\0' 'x\n' 'x\n-----END SSH SIGNATURE-----\n'; do
+  n=$((n+1)); fake_tag "v-extra$n" "$W/pin.key"
+  { git cat-file tag "v-extra$n"; printf %b "$extra"; } > "$W/extra-tag"
+  git update-ref "refs/tags/v-extra$n" "$(git hash-object -t tag -w --literally "$W/extra-tag")"
+  expect reject "bytes after the signature: $extra" "v-extra$n"
+done
+
+# git tag writes one tagger line; sign an object that has two. AGE is set
+# because bash would go on with it after the arithmetic error.
+printf 'object %s\ntype commit\ntag v-taggers\ntagger a <a@example.com> %s +0000\ntagger a <a@example.com> 1 +0000\n\ntwo\n' \
+  "$(git rev-parse HEAD)" "$(date +%s)" > "$W/taggers"
+python3 "$FAKE" -Y sign -n git -f "$W/pin.key" "$W/taggers"
+git update-ref refs/tags/v-taggers "$(cat "$W/taggers" "$W/taggers.sig" | git hash-object -t tag -w --literally --stdin)"
+expect reject "signed tag with two tagger lines" AGE=0 v-taggers
 
 # git takes the tagger date from GIT_COMMITTER_DATE.
-GIT_COMMITTER_DATE="1136073600 +0000" fake_tag v-2006 "$W/touch.key"
+GIT_COMMITTER_DATE="1136073600 +0000" fake_tag v-2006 "$W/pin.key"
 expect reject "tag signed in 2006" v-2006
-GIT_COMMITTER_DATE="1924992000 +0000" fake_tag v-2031 "$W/touch.key"
+GIT_COMMITTER_DATE="1924992000 +0000" fake_tag v-2031 "$W/pin.key"
 expect reject "tag dated 2031" v-2031
 T=$(date +%s)
-GIT_COMMITTER_DATE="$T +0100" fake_tag v-dated "$W/touch.key"
+GIT_COMMITTER_DATE="$T +0100" fake_tag v-dated "$W/pin.key"
 expect accept "CI started 59 minutes after signing" STARTED_AT=$((T + 3540)) v-dated
 expect reject "CI (re-)started 61 minutes after signing" STARTED_AT=$((T + 3660)) v-dated
 
 git commit -q --allow-empty -m "second"
-expect reject "tag points at a different commit than expected" v-touch "$(git rev-parse HEAD)"
+expect reject "tag points at a different commit than expected" v-pin "$(git rev-parse HEAD)"
 
 echo
 echo "$PASS passed, $FAILED failed"

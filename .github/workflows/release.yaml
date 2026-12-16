@@ -54,9 +54,10 @@ jobs:
         with:
           python-version: "3.11"
       # verify-tag.sh checks each key's YubiKey attestation with cryptography.
-      # publish runs this too, so install only files whose hashes main pins.
+      # publish runs this too, so install only files whose hashes main pins. An
+      # sdist would pull in build requirements that no hash pins.
       - &install-requirements
-        run: pip install --require-hashes -r ci/release-signing/requirements.txt
+        run: "pip install --require-hashes --only-binary :all: -r ci/release-signing/requirements.txt"
       # The scripts, allowed_signers and the attestations come from main, checked out above.
       - &verify-tag
         name: The tag is YubiKey-signed by an allowed signer within an hour and points at the tested commit

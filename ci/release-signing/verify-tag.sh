@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Decide whether a pushed release tag was signed, with a YubiKey touch, by a key
-# in allowed_signers. release.yaml runs this from main before it publishes.
+# Decide whether a pushed release tag was signed, with a YubiKey's PIN and touch,
+# by a key in allowed_signers. release.yaml runs this from main before it publishes.
 #
 # Usage: verify-tag.sh <tag-name> [expected-commit-sha]
 # Run from inside the repo that holds the tag.
@@ -9,10 +9,11 @@
 #   ALLOWED_SIGNERS   allowlist file (default: allowed_signers at the repo root)
 #   ATTESTATIONS      attestation dir (default: attestations next to this script)
 #   FIDO_CAS          CAs an attestation must chain to (default: yubico-fido-cas.pem)
-#   REQUIRE_UV        0 or 1; 1 also requires the PIN flag (default 0)
+#   REQUIRE_UV        0 or 1; 0 accepts a touch without the PIN (default 1)
 #   STARTED_AT        Unix time the tag's CI run started (default: now)
 #
-# Needs python3 with the `cryptography` package.
+# Needs python3 3.11 or later with the `cryptography` package. -P keeps a file
+# in this directory, such as base64.py, from replacing a module the checks import.
 set -euo pipefail
 
 TAG="${1:?usage: verify-tag.sh <tag-name> [expected-commit-sha]}"
@@ -21,7 +22,7 @@ HERE="$(cd "$(dirname "$0")" && pwd)"
 ALLOWED="${ALLOWED_SIGNERS:-$HERE/../../allowed_signers}"
 ATTEST_DIR="${ATTESTATIONS:-$HERE/attestations}"
 CAS="${FIDO_CAS:-$HERE/yubico-fido-cas.pem}"
-REQUIRE_UV="${REQUIRE_UV:-0}"
+REQUIRE_UV="${REQUIRE_UV:-1}"
 STARTED_AT="${STARTED_AT:-$(date +%s)}"
 REF="refs/tags/$TAG"
 MAX_AGE=3600   # the signer guide tells signers to push within an hour
@@ -37,7 +38,7 @@ fail() { echo "REJECTED: $*" >&2; exit 1; }
 #    from a YubiKey, else refuse to run at all. A software key can take the
 #    sk- text shape and set the touch flag itself.
 "$HERE/check-allowlist.sh" "$ALLOWED" >/dev/null
-python3 "$HERE/check-attestations.py" "$ALLOWED" "$ATTEST_DIR" --cas "$CAS" >/dev/null
+python3 -P "$HERE/check-attestations.py" "$ALLOWED" "$ATTEST_DIR" --cas "$CAS" >/dev/null
 
 # 2. It must be an annotated tag object (lightweight tags cannot be signed),
 #    named what the ref says, pointing at the commit we were told about.
@@ -60,18 +61,24 @@ VERIFY_OUT="$(git -c gpg.ssh.allowedSignersFile="$ALLOWED" verify-tag "$REF" 2>&
 SIGNER="$(sed -n 's/^Good "git" signature for \(.*\) with .*/\1/p' <<<"$VERIFY_OUT" | head -1)"
 [[ -n "$SIGNER" ]] || fail "could not identify signer: $VERIFY_OUT"
 
-# 4. The signature must carry the touch flag (and the PIN flag if required).
-#    ssh-keygen -Y verify does not check either.
+# 4. The signature must carry the touch flag, and the PIN flag unless
+#    REQUIRE_UV=0. ssh-keygen -Y verify does not check either.
 UV_ARG=()
 [[ "$REQUIRE_UV" == "1" ]] && UV_ARG=(--require-uv)
-FLAGS_OUT="$(python3 "$HERE/sk_flags.py" ${UV_ARG[@]+"${UV_ARG[@]}"} <<<"$TAG_BODY" 2>&1)" \
+FLAGS_OUT="$(python3 -P "$HERE/sk_flags.py" ${UV_ARG[@]+"${UV_ARG[@]}"} <<<"$TAG_BODY" 2>&1)" \
   || fail "$FLAGS_OUT"
+# Nothing may follow the signature: git accepts such bytes, but nobody signed
+# them. Read the object itself, since $(...) drops trailing newlines and NULs.
+{ git cat-file tag "$REF" | tail -c 29 | cmp -s - <(printf '\n-----END SSH SIGNATURE-----\n') \
+  && [[ "$(git cat-file tag "$REF" | grep -ac '^-----END SSH SIGNATURE-----')" == 1 ]]; } \
+  || fail "$TAG does not end with its signature"
 
 # 5. CI started within an hour of signing, so a signed tag abandoned on a
 #    laptop or an old tag's re-run publishes nothing. The tagger date is part
 #    of what the signer signed. Only the header counts, not the message.
 TAGGED_AT="$(sed -n -e '/^$/q' -e 's/^tagger .*> \([0-9][0-9]*\) [-+][0-9][0-9][0-9][0-9]$/\1/p' <<<"$TAG_BODY")"
-[[ -n "$TAGGED_AT" ]] || fail "$TAG has no tagger date"
+# Bash carries on after an arithmetic error, which two tagger lines would cause.
+[[ "$TAGGED_AT" =~ ^[0-9]{1,11}$ ]] || fail "$TAG does not have exactly one valid tagger date"
 AGE=$((10#$STARTED_AT - 10#$TAGGED_AT))
 (( AGE <= MAX_AGE )) \
   || fail "$TAG was signed $((AGE / 60)) minutes before its CI run started, over the limit of $((MAX_AGE / 60)); tag the next version"

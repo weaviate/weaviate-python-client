@@ -15,7 +15,7 @@
 ### Step 2: Create release
 Only a tag signed with a YubiKey listed in [`allowed_signers`](allowed_signers) publishes; to get listed, see [Enrolling as a tag signer](#enrolling-as-a-tag-signer). Tags made by `gh release create` or in the GitHub UI are unsigned and publish nothing. Pushing a tag needs the maintain or admin role.
 
-1. `git tag -s v4.18.1 -m "v4.18.1"`, then touch the YubiKey when it blinks
+1. `git tag -s v4.18.1 -m "v4.18.1"`, then enter the YubiKey's PIN and touch it when it blinks. CI rejects a signature made without the PIN
 2. `git -c gpg.ssh.allowedSignersFile=allowed_signers verify-tag v4.18.1` must print `Good "git" signature for <your email>`. Anything else, including `No principal matched.`, means CI will reject the tag. The tag is still only local, so delete it with `git tag -d v4.18.1`, fix your setup and tag again
 3. `git push origin v4.18.1` within an hour. CI rejects a tag signed more than an hour before its run started, and that includes a re-run of the Main workflow.
 
@@ -30,13 +30,14 @@ Tags cannot be moved or deleted. If you pushed an unsigned or stale tag by mista
 - The package version is updated automatically (see setup.cfg)
 
 ## Enrolling as a tag signer
-Each signer enrols two YubiKeys, a primary and a backup, so losing one does not lock them out. CI accepts a key in `allowed_signers` only together with an attestation file that proves the key was generated on a YubiKey. An attestation can only be written when the key is generated, so a key made without it must be made again. This needs OpenSSH 8.7 or later with FIDO support. The OpenSSH that ships with macOS has none, so on a Mac run `brew install openssh`, then `export PATH="$(brew --prefix openssh)/bin:$PATH"` in the shell you enrol from.
+Each signer enrols two YubiKeys, a primary and a backup, so losing one does not lock them out. CI accepts a key in `allowed_signers` only together with an attestation file that proves the key was generated on a YubiKey. The attestation must also show that the key was made with `-O verify-required`, so that the YubiKey never signs without its PIN. Both are fixed when the key is generated, so a key made without either must be made again. This needs OpenSSH 8.7 or later with FIDO support. The OpenSSH that ships with macOS has none, so on a Mac run `brew install openssh`, then `export PATH="$(brew --prefix openssh)/bin:$PATH"` in the shell you enrol from.
 
-From the repo root, plug in your primary YubiKey, run `label=primary` and do steps 1 and 2. Then plug in your backup YubiKey, run `label=backup` and do them again.
-1. Generate the key and its attestation, then touch the YubiKey when it blinks:
+Each YubiKey needs a FIDO2 PIN first; `ykman fido access change-pin` sets one. From the repo root, plug in your primary YubiKey, run `label=primary` and do steps 1 and 2. Then plug in your backup YubiKey, run `label=backup` and do them again.
+1. Generate the key and its attestation, entering the PIN when asked and touching the YubiKey when it blinks:
    ```
    key="$HOME/.ssh/id_ed25519_sk_release_${label}"
    ssh-keygen -t ed25519-sk -f "$key" -C "$(git config user.email) release ${label}" \
+     -O verify-required \
      -O challenge=ci/release-signing/attestations/challenge \
      -O write-attestation="${key}.attestation"
    ```

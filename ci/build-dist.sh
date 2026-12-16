@@ -5,7 +5,8 @@
 
 set -euo pipefail
 
-pip install --require-hashes -r ci/build-requirements.txt
+# An sdist would pull in build requirements that no hash pins.
+pip install --require-hashes --only-binary :all: -r ci/build-requirements.txt
 SOURCE_DATE_EPOCH=$(git log -1 --format=%ct)
 export SOURCE_DATE_EPOCH
 python -m build --no-isolation

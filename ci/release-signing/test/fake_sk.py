@@ -5,7 +5,11 @@ Lets the test suite produce "sk-ssh-ed25519" signatures without hardware, with
 any flags it likes. It also shows why enrolment needs attestation: nothing in
 the key format itself proves a real YubiKey was involved.
 
-  fake_sk.py keygen <keyfile> [flags-hex]     write key, print public key line
+  fake_sk.py keygen <keyfile> [flags-hex] [credProtect]
+                                              write key, print public key line;
+                                              credProtect 3 (default) is what
+                                              ssh-keygen -O verify-required sets,
+                                              0 leaves the extension out
   fake_sk.py -Y sign -n <ns> -f <keyfile> <file>
                                               drop-in for git's gpg.ssh.program
   fake_sk.py ca <prefix>                      write a test CA, <prefix>.key/.pem
@@ -42,7 +46,7 @@ def s(b):
 def load(path):
     with open(path) as f:
         k = json.load(f)
-    return Ed25519PrivateKey.from_private_bytes(bytes.fromhex(k["seed"])), k["flags"]
+    return Ed25519PrivateKey.from_private_bytes(bytes.fromhex(k["seed"])), k
 
 
 def pub_blob(priv):
@@ -50,16 +54,17 @@ def pub_blob(priv):
     return s(KEY_TYPE) + s(raw) + s(APPLICATION)
 
 
-def keygen(path, flags):
+def keygen(path, flags, cred_protect):
     seed = os.urandom(32)
     with open(path, "w") as f:
-        json.dump({"seed": seed.hex(), "flags": flags}, f)
+        json.dump({"seed": seed.hex(), "flags": flags, "credProtect": cred_protect}, f)
     priv = Ed25519PrivateKey.from_private_bytes(seed)
     print(f"{KEY_TYPE.decode()} {base64.b64encode(pub_blob(priv)).decode()}")
 
 
 def sign(keyfile, namespace, target):
-    priv, flags = load(keyfile)
+    priv, k = load(keyfile)
+    flags = k["flags"]
     with open(target, "rb") as f:
         message = f.read()
     hash_alg = b"sha512"
@@ -125,20 +130,24 @@ def ca(prefix):
 
 
 def authenticator_data(keyfile):
-    priv, _ = load(keyfile)
+    priv, k = load(keyfile)
     raw = priv.public_key().public_bytes(serialization.Encoding.Raw, serialization.PublicFormat.Raw)
     # COSE_Key {1: 1 (OKP), 3: -8 (EdDSA), -1: 6 (Ed25519), -2: <32-byte key>}
     cose = bytes([0xA4, 0x01, 0x01, 0x03, 0x27, 0x20, 0x06, 0x21, 0x58, 0x20]) + raw
     cred_id = hashlib.sha256(raw).digest()
-    # rpIdHash || flags (user present, attested data) || counter || aaguid || credential
+    # CBOR {"credProtect": <n>}
+    ext = b"\xa1\x6bcredProtect" + bytes([k["credProtect"]]) if k["credProtect"] else b""
+    # rpIdHash || flags (user present, attested data, extensions) || counter ||
+    # aaguid || credential || extensions
     return (
         hashlib.sha256(APPLICATION).digest()
-        + bytes([0x41])
+        + bytes([0xC1 if ext else 0x41])
         + struct.pack(">I", 0)
         + bytes(16)
         + struct.pack(">H", len(cred_id))
         + cred_id
         + cose
+        + ext
     )
 
 
@@ -169,7 +178,7 @@ def attest(keyfile, ca_prefix, challenge_file, out, other_keyfile=None):
 def main():
     a = sys.argv[1:]
     if a and a[0] == "keygen":
-        keygen(a[1], int(a[2], 16) if len(a) > 2 else 0x01)
+        keygen(a[1], int(a[2], 16) if len(a) > 2 else 0x01, int(a[3]) if len(a) > 3 else 3)
     elif a and a[0] == "ca":
         ca(a[1])
     elif a and a[0] == "attest" and len(a) in (5, 6):

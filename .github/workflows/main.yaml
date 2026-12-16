@@ -69,7 +69,8 @@ jobs:
         with:
           python-version: "3.11"
       # The tests sign with software-emulated FIDO keys, so need no YubiKey.
-      - run: pip install --require-hashes -r ci/release-signing/requirements.txt
+      # Same flags as release.yaml, so a bump without a wheel fails here first.
+      - run: "pip install --require-hashes --only-binary :all: -r ci/release-signing/requirements.txt"
       - run: ci/release-signing/test/run.sh
       - name: Every key in allowed_signers was generated on a YubiKey
         run: ci/release-signing/check-attestations.py allowed_signers ci/release-signing/attestations
