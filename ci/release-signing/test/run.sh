@@ -123,6 +123,12 @@ d="$(variant orphan)"
 python3 "$FAKE" attest "$W/outsider.key" "$W/ca" "$d/challenge" "$d/outsider.attest"
 expect_attest reject "a valid attestation no key needs" "$W/allowed" "$d"
 expect_attest accept "the same attestation once its key is listed" "$W/allowed_outsider" "$d"
+# Files that a search for *.attest would miss, and a link to a good one.
+for stray in .hidden.attest upper.ATTEST sub/nested.attest link.attest; do
+  d="$(variant "stray-${stray//\//-}")"; mkdir -p "$(dirname "$d/$stray")"
+  if [[ $stray == link.attest ]]; then ln -s pin.attest "$d/$stray"; else printf 'junk' > "$d/$stray"; fi
+  expect_attest reject "attestations dir also holds $stray" "$W/allowed" "$d"
+done
 # Keys made without -O verify-required: no credProtect at all, and level 2,
 # which lets the YubiKey sign without the PIN when given the key handle.
 for level in 0 2; do

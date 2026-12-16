@@ -13,13 +13,13 @@ A key passes only if some <attestations-dir>/*.attest file, written by
   - the authenticator data holds the key's public key and application;
   - it also holds credProtect 3, so the YubiKey never signs without its PIN.
 Every .attest file must prove some key, so removing a key means removing its
-file too, and adding the key back needs the file back in the same diff.
+file too, and adding the key back needs the file back in the same diff. The
+directory may hold only these files and challenge, so none can escape that rule.
 
 Without this, a software key can pose as a FIDO key; see test/fake_sk.py.
 """
 
 import base64
-import glob
 import hashlib
 import os
 import re
@@ -211,11 +211,17 @@ def main():
         sys.exit(f"REJECTED: {e}")
 
     errors, attested, used = [], [], set()
-    for path in sorted(glob.glob(os.path.join(attest_dir, "*.attest"))):
+    for entry in sorted(os.scandir(attest_dir), key=lambda e: e.name):
+        regular = entry.is_file(follow_symlinks=False)
+        if regular and entry.name == "challenge":
+            continue
+        if not regular or not entry.name.endswith(".attest"):
+            errors.append(f"{entry.name!r} is neither challenge nor a regular *.attest file")
+            continue
         try:
-            attested.append((os.path.basename(path), *read_attestation(path, cas, challenge)))
+            attested.append((entry.name, *read_attestation(entry.path, cas, challenge)))
         except Reject as e:
-            errors.append(f"{os.path.basename(path)}: {e}")
+            errors.append(f"{entry.name}: {e}")
 
     keys = 0
     with open(allowed, "rb") as f:
