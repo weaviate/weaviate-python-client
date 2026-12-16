@@ -1,0 +1,42 @@
+#!/usr/bin/env bash
+# Check the release signers a PR would put on main, with main's own checks and
+# CAs. enrolment.yaml runs this from main, so a PR cannot change what it does.
+#
+# Usage: check-pr.sh <pr-commit>
+# Run from the root of a checkout of main that has fetched the commit. The PR's
+# files are only read out of git as data, never checked out or run.
+set -euo pipefail
+
+PR="${1:?usage: check-pr.sh <pr-commit>}"
+HERE="$(cd "$(dirname "$0")" && pwd)"
+DIR=ci/release-signing
+
+fail() { echo "REJECTED: $*" >&2; exit 1; }
+
+# The three dots leave out what main changed after the PR branched off.
+changed() { git diff --no-renames --name-only "HEAD...$PR" -- "$@"; }
+
+ALL="$(changed allowed_signers "$DIR")"
+[[ -n "$ALL" ]] || { echo "OK: the PR changes no release signer and no check"; exit 0; }
+
+# Neither the tests nor the pinned packages decide here which keys are accepted.
+CHECKS="$(changed "$DIR" ":(exclude,glob)$DIR/attestations/*.attest" ":(exclude)$DIR/test" ":(exclude)$DIR/requirements.txt")"
+[[ -z "$CHECKS" ]] || fail "the PR changes the checks themselves, so main's copy cannot vouch for it. Review these by hand, and enrol signers in a separate PR:
+$CHECKS"
+
+ODD="$(git ls-tree -r "$PR" -- allowed_signers "$DIR" | awk '$1 != "100644" && $1 != "100755"')"
+[[ -z "$ODD" ]] || fail "the PR adds something other than a regular file: $ODD"
+
+T="$(mktemp -d)"
+trap 'rm -rf "$T"' EXIT
+mkdir "$T/attestations"
+# cat-file gives the raw bytes. A checkout would apply the PR's .gitattributes.
+git cat-file blob "$PR:allowed_signers" > "$T/allowed_signers" || fail "the PR has no allowed_signers"
+# A crafted name such as ../../x does not get here, because CHECKS holds every
+# changed path that is not directly in attestations/.
+while IFS= read -r -d '' name; do
+  git cat-file blob "$PR:$DIR/attestations/$name" > "$T/attestations/$name" || fail "could not read $name"
+done < <(git ls-tree -z --name-only "$PR:$DIR/attestations")
+
+"$HERE/check-allowlist.sh" "$T/allowed_signers"
+python3 -P "$HERE/check-attestations.py" "$T/allowed_signers" "$T/attestations"

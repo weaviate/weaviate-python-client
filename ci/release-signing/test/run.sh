@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Exercises verify-tag.sh without hardware, using software-emulated FIDO keys.
+# Exercises verify-tag.sh and check-pr.sh without hardware, using software-emulated FIDO keys.
 # Needs: git, ssh-keygen, python3 3.11 or later with the `cryptography` package.
 set -uo pipefail
 
@@ -154,10 +154,11 @@ expect accept "tag points at the expected commit" v-pin "$(git rev-parse HEAD)"
 # and the attestations and CAs sit next to the script.
 TREE="$W/tree/ci/release-signing"
 mkdir -p "$TREE"
-cp "$HERE/../verify-tag.sh" "$HERE/../check-allowlist.sh" "$HERE/../sk_flags.py" "$CHECK_ATTEST" "$TREE/"
+cp "$HERE"/../*.sh "$HERE/../sk_flags.py" "$CHECK_ATTEST" "$TREE/"
 cp "$W/allowed" "$W/tree/allowed_signers"
 cp -R "$W/att" "$TREE/attestations"
 cp "$W/ca.pem" "$TREE/yubico-fido-cas.pem"
+cp -R "$W/tree" "$W/pr"  # for the check-pr.sh tests below
 out="$(env -u ALLOWED_SIGNERS -u ATTESTATIONS -u FIDO_CAS "$TREE/verify-tag.sh" v-pin 2>&1)"; rc=$?
 report accept "default allowlist, attestations and CAs" "$rc" "$out"
 echo 'raise SystemExit("REJECTED: planted base64.py ran")' > "$TREE/base64.py"
@@ -249,6 +250,46 @@ done
 
 git commit -q --allow-empty -m "second"
 expect reject "tag points at a different commit than expected" v-pin "$(git rev-parse HEAD)"
+
+# check-pr.sh in a checkout of main. Every PR starts one commit behind main, whose
+# last commit changed a check, so that change must not count as the PR's.
+cd "$W/pr" || exit 1
+git init -q -b main; git config user.name test; git config user.email test@example.com
+S=ci/release-signing
+git add -A; git commit -q -m "old main"
+echo "# newer" >> $S/verify-tag.sh; git commit -q -am "main"
+
+expect_pr() { # <accept|reject> <description> <text the output must hold> <function that edits the PR>
+  local out rc
+  git checkout -q -B pr main~1; "$4"; git add -A; git commit -q --allow-empty -m "$2"; git checkout -q main
+  out="$($S/check-pr.sh pr 2>&1)"; rc=$?
+  grep -qF -- "$3" <<<"$out" || rc="$rc, without: $3"
+  [[ "$rc" =~ ^[0-9]+$ ]] || { FAILED=$((FAILED+1)); printf 'FAIL  %s (rc=%s)\n%s\n' "$2" "$rc" "$out"; return; }
+  report "$1" "$2" "$rc" "$out"
+}
+enrol() { cp "$W/allowed_outsider" allowed_signers; cp "$W/att-orphan/outsider.attest" $S/attestations/; }
+pr_other() { echo hi > README.md; }
+pr_packages() { echo "# bump" > $S/requirements.txt; }
+pr_no_proof() { cp "$W/allowed_outsider" allowed_signers; }
+pr_own_ca() {
+  enrol; python3 "$FAKE" attest "$W/outsider.key" "$W/rogue" $S/attestations/challenge $S/attestations/outsider.attest
+  cat "$W/rogue.pem" >> $S/yubico-fido-cas.pem
+}
+pr_own_script() { pr_no_proof; echo 'print("attestations OK")' > $S/check-attestations.py; }
+pr_challenge() { echo other > $S/attestations/challenge; }
+pr_moved() { git mv ci tools; }
+pr_link() { enrol; ln -sf pin.attest $S/attestations/link.attest; }
+pr_authority() { cp "$W/allowed_ca" allowed_signers; }
+expect_pr accept "PR that touches nothing here" "changes no release signer" pr_other
+expect_pr accept "PR that bumps the pinned packages" "attestations OK: 3 keys" pr_packages
+expect_pr accept "PR that enrols an attested key" "attestations OK: 4 keys" enrol
+expect_pr reject "PR that enrols a key without attestation" "proves this key was generated on a YubiKey" pr_no_proof
+expect_pr reject "PR that brings its own CA" "$S/yubico-fido-cas.pem" pr_own_ca
+expect_pr reject "PR that replaces a check script" "$S/check-attestations.py" pr_own_script
+expect_pr reject "PR that changes the challenge" "$S/attestations/challenge" pr_challenge
+expect_pr reject "PR that moves the checks away" "$S/verify-tag.sh" pr_moved
+expect_pr reject "PR with a symlinked attestation" "other than a regular file" pr_link
+expect_pr reject "PR that adds a cert-authority entry" "allowlist line 5 is not" pr_authority
 
 echo
 echo "$PASS passed, $FAILED failed"

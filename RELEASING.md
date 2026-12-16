@@ -49,7 +49,7 @@ Each YubiKey needs a FIDO2 PIN first; `ykman fido access change-pin` sets one. F
    echo "# $(git config user.name), YubiKey ${label}" >> allowed_signers
    echo "$(git config user.email) namespaces=\"git\" $(cut -d' ' -f1,2 "${key}.pub")" >> allowed_signers
    ```
-3. Open a PR with `allowed_signers` and your two `.attest` files. CI checks each attestation against Yubico's FIDO CAs in `ci/release-signing/yubico-fido-cas.pem`, and two members of `@weaviate/core` approve it.
+3. Open a PR with `allowed_signers` and your two `.attest` files. CI checks each attestation against Yubico's FIDO CAs in `ci/release-signing/yubico-fido-cas.pem`, and two members of `@weaviate/core` approve it. Approve only if the `Enrolment` workflow ran and is green. It uses the checks and CAs from `main`, while the other CI jobs run the PR's own copies. It is red for every PR that changes those checks, so keep such changes out of this PR.
 
 To sign tags, in your clone run `git config gpg.format ssh` and `git config user.signingkey "$HOME/.ssh/id_ed25519_sk_release_primary.pub"`. On a Mac also run `git config gpg.ssh.program "$(brew --prefix openssh)/bin/ssh-keygen"`, since git otherwise signs with the macOS `ssh-keygen`. To sign with your backup YubiKey instead, run `git -c user.signingkey="$HOME/.ssh/id_ed25519_sk_release_backup.pub" tag -s v4.18.1 -m "v4.18.1"`.
 
