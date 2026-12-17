@@ -6,7 +6,12 @@ from httpx import Response
 from typing_extensions import deprecated
 
 from weaviate.connect import executor
-from weaviate.connect.v4 import ConnectionAsync, ConnectionType, _ExpectedStatusCodes
+from weaviate.connect.v4 import (
+    ACCEPT_BACKUP_PRINCIPALS_HEADER,
+    ConnectionAsync,
+    ConnectionType,
+    _ExpectedStatusCodes,
+)
 from weaviate.exceptions import WeaviateUnsupportedFeatureError
 from weaviate.rbac.models import (
     GroupAssignment,
@@ -21,6 +26,7 @@ from weaviate.rbac.models import (
     _BackupsPermission,
     _Permission,
 )
+from weaviate.warnings import _Warnings
 
 
 def _flatten_permissions(
@@ -45,7 +51,7 @@ class _RolesExecutor(Generic[ConnectionType]):
 
     def __check_backup_principals_supported(self, permissions: List[_Permission]) -> None:
         # Servers predating backup permissions on roles and users drop the unknown key and fall
-        # back to collection "*", which would silently grant backups of every collection.
+        # back to collection "*", so the request would act on backups of every collection.
         if not any(
             isinstance(perm, _BackupsPermission)
             and (perm.role is not None or perm.user is not None)
@@ -58,6 +64,20 @@ class _RolesExecutor(Generic[ConnectionType]):
                 str(self._connection._weaviate_version),
                 "1.42.0",
             )
+
+    def __backup_principals_headers(
+        self, permissions: List[_Permission]
+    ) -> Optional[Dict[str, str]]:
+        # With the header set to "false" the server pairs each backup permission on a collection
+        # with permissions on every user and role, as it does for clients that predate them.
+        # Servers below 1.42 do not know the header.
+        if self._connection._weaviate_version.is_lower_than(1, 42, 0) or not any(
+            isinstance(perm, _BackupsPermission) and perm._principals_omitted
+            for perm in permissions
+        ):
+            return None
+        _Warnings.backup_permission_without_principals()
+        return {ACCEPT_BACKUP_PRINCIPALS_HEADER: "false"}
 
     def list_all(self) -> executor.Result[Dict[str, Role]]:
         """Get all roles.
@@ -150,7 +170,7 @@ class _RolesExecutor(Generic[ConnectionType]):
             permissions: The permissions of the role.
 
         Returns:
-            The created role.
+            The created role,
         """
         path = "/authz/roles"
 
@@ -176,6 +196,7 @@ class _RolesExecutor(Generic[ConnectionType]):
             weaviate_object=role,
             error_msg=f"Could not create role: {json.dumps(role)}",
             status_codes=_ExpectedStatusCodes(ok_in=[201], error="Create role"),
+            headers=self.__backup_principals_headers(flattened),
         )
 
     def get_user_assignments(self, role_name: str) -> executor.Result[List[UserAssignment]]:
@@ -314,6 +335,7 @@ class _RolesExecutor(Generic[ConnectionType]):
             },
             error_msg="Could not add permissions",
             status_codes=_ExpectedStatusCodes(ok_in=[200], error="Add permissions"),
+            headers=self.__backup_principals_headers(flattened),
         )
 
     def remove_permissions(
@@ -329,8 +351,8 @@ class _RolesExecutor(Generic[ConnectionType]):
         """
         path = f"/authz/roles/{role_name}/remove-permissions"
 
-        if isinstance(permissions, _Permission):
-            permissions = [permissions]
+        flattened = _flatten_permissions(permissions)
+        self.__check_backup_principals_supported(flattened)
 
         def resp(res: Response) -> None:
             return None
@@ -341,13 +363,12 @@ class _RolesExecutor(Generic[ConnectionType]):
             path=path,
             weaviate_object={
                 "permissions": [
-                    weav_perm
-                    for perm in _flatten_permissions(permissions)
-                    for weav_perm in perm._to_weaviate()
+                    weav_perm for perm in flattened for weav_perm in perm._to_weaviate()
                 ]
             },
             error_msg="Could not remove permissions",
             status_codes=_ExpectedStatusCodes(ok_in=[200], error="Remove permissions"),
+            headers=self.__backup_principals_headers(flattened),
         )
 
     def __has_permission(
@@ -388,6 +409,9 @@ class _RolesExecutor(Generic[ConnectionType]):
         Returns:
             True if the role has the permission, False otherwise.
         """
+        flattened = _flatten_permissions(permissions)
+        self.__check_backup_principals_supported(flattened)
+
         if isinstance(self._connection, ConnectionAsync):
 
             async def execute() -> bool:
@@ -395,7 +419,7 @@ class _RolesExecutor(Generic[ConnectionType]):
                     await asyncio.gather(
                         *[
                             executor.aresult(self.__has_permission(permission=weav_perm, role=role))
-                            for permission in _flatten_permissions(permissions)
+                            for permission in flattened
                             for weav_perm in permission._to_weaviate()
                         ]
                     )
@@ -405,6 +429,6 @@ class _RolesExecutor(Generic[ConnectionType]):
 
         return all(
             executor.result(self.__has_permission(permission=weav_perm, role=role))
-            for permission in _flatten_permissions(permissions)
+            for permission in flattened
             for weav_perm in permission._to_weaviate()
         )

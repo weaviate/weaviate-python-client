@@ -411,6 +411,9 @@ class _BackupsPermission(_Permission[BackupsAction]):
     collection: str = ""
     role: Optional[str] = None
     user: Optional[str] = None
+    # True when the caller of `Permissions.backup` passed neither `role` nor `user`.
+    # TODO: remove in v4.29.0 together with Dep033
+    _principals_omitted: bool = False
 
     def _to_weaviate(self) -> List[WeaviatePermission]:
         # Only the targeted field is sent: the server rejects a permission that sets more than
@@ -1063,7 +1066,23 @@ class Permissions:
         read: bool = False,
         manage: bool = False,
     ) -> PermissionsCreateType:
+        """Create permissions on backups of collections, roles and users.
+
+        Passing `collection` while omitting both `role` and `user` is deprecated. Weaviate then also
+        covers every role and every user, which stops in v4.29.0 of the client.
+
+        Args:
+            collection: The collections whose backups are covered.
+            role: The roles whose backups are covered. Pass `"*"` for every role or `[]` for none.
+            user: The users whose backups are covered. Pass `"*"` for every user or `[]` for none.
+            read: Whether to allow reading backups.
+            manage: Whether to allow managing backups.
+
+        Returns:
+            One permission per collection, role and user.
+        """
         permissions: List[_Permission] = []
+        principals_omitted = role is None and user is None
 
         def _add_backup_permission(
             collection: Optional[str], role: Optional[str], user: Optional[str]
@@ -1071,6 +1090,7 @@ class Permissions:
             permission = _BackupsPermission(
                 collection=collection or "", role=role, user=user, actions=set()
             )
+            permission._principals_omitted = principals_omitted
             if read:
                 permission.actions.add(BackupsAction.READ)
             if manage:

@@ -1,4 +1,4 @@
-from typing import List, Optional
+from typing import List, Optional, Set, Tuple
 
 import pytest
 from _pytest.fixtures import SubRequest
@@ -34,7 +34,7 @@ RBAC_AUTH_CREDS = Auth.api_key("admin-key")
     "permissions,expected,min_version",
     [
         (
-            Permissions.backup(collection="Test", manage=True),
+            Permissions.backup(collection="Test", user=[], role=[], manage=True),
             Role(
                 name="ManageAllBackups",
                 alias_permissions=[],
@@ -55,7 +55,7 @@ RBAC_AUTH_CREDS = Auth.api_key("admin-key")
             None,
         ),
         (
-            Permissions.backup(collection="Test", read=True),
+            Permissions.backup(collection="Test", user=[], role=[], read=True),
             Role(
                 name="ReadBackups",
                 alias_permissions=[],
@@ -597,6 +597,49 @@ def test_create_role(
             assert role == expected
         finally:
             client.roles.delete(expected.name)
+
+
+def test_backup_permission_without_principals_covers_all_users_and_roles(
+    client_factory: ClientFactory,
+) -> None:
+    with client_factory(ports=RBAC_PORTS, auth_credentials=RBAC_AUTH_CREDS) as client:
+        if client._connection._weaviate_version.is_lower_than(1, 42, 0):
+            pytest.skip("Backup permissions on users and roles require Weaviate 1.42.0 or higher")
+
+        def targets() -> Set[Tuple[str, Optional[str], Optional[str]]]:
+            role = client.roles.get(role_name)
+            assert role is not None
+            return {(p.collection, p.user, p.role) for p in role.backups_permissions}
+
+        role_name = "BackupRoleLegacy"
+        every_principal = {("", "*", None), ("", None, "*")}
+        client.roles.delete(role_name)
+        try:
+            with pytest.warns(DeprecationWarning, match="Dep033"):
+                client.roles.create(
+                    role_name=role_name,
+                    permissions=[
+                        Permissions.backup(collection=["Movies", "Books"], manage=True),
+                        Permissions.collections(collection="Movies", read_config=True),
+                    ],
+                )
+            assert targets() == {("Movies", None, None), ("Books", None, None)} | every_principal
+
+            with pytest.warns(DeprecationWarning, match="Dep033"):
+                client.roles.remove_permissions(
+                    role_name=role_name,
+                    permissions=Permissions.backup(collection="Movies", manage=True),
+                )
+            assert targets() == {("Books", None, None)} | every_principal
+
+            with pytest.warns(DeprecationWarning, match="Dep033"):
+                client.roles.remove_permissions(
+                    role_name=role_name,
+                    permissions=Permissions.backup(collection="Books", manage=True),
+                )
+            assert targets() == set()
+        finally:
+            client.roles.delete(role_name)
 
 
 def test_create_role_with_empty_alias(client_factory: ClientFactory) -> None:
