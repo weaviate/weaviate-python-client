@@ -15,6 +15,7 @@ from weaviate.collections.classes.grpc import (
     HybridVectorType,
     Rerank,
     TargetVectorJoinType,
+    VectorIndexParamsType,
 )
 from weaviate.collections.classes.internal import (
     CrossReferences,
@@ -61,6 +62,7 @@ class _HybridQueryExecutor(
         rerank: Optional[Rerank] = None,
         boost: Optional[BoostReturn] = None,
         diversity_selection: Optional[MMR] = None,
+        vector_index_params: Optional[VectorIndexParamsType] = None,
         target_vector: Optional[TargetVectorJoinType] = None,
         include_vector: INCLUDE_VECTOR = False,
         return_metadata: Optional[METADATA] = None,
@@ -87,6 +89,7 @@ class _HybridQueryExecutor(
         rerank: Optional[Rerank] = None,
         boost: Optional[BoostReturn] = None,
         diversity_selection: Optional[MMR] = None,
+        vector_index_params: Optional[VectorIndexParamsType] = None,
         target_vector: Optional[TargetVectorJoinType] = None,
         include_vector: INCLUDE_VECTOR = False,
         return_metadata: Optional[METADATA] = None,
@@ -113,6 +116,7 @@ class _HybridQueryExecutor(
         rerank: Optional[Rerank] = None,
         boost: Optional[BoostReturn] = None,
         diversity_selection: Optional[MMR] = None,
+        vector_index_params: Optional[VectorIndexParamsType] = None,
         target_vector: Optional[TargetVectorJoinType] = None,
         include_vector: INCLUDE_VECTOR = False,
         return_metadata: Optional[METADATA] = None,
@@ -139,6 +143,7 @@ class _HybridQueryExecutor(
         rerank: Optional[Rerank] = None,
         boost: Optional[BoostReturn] = None,
         diversity_selection: Optional[MMR] = None,
+        vector_index_params: Optional[VectorIndexParamsType] = None,
         target_vector: Optional[TargetVectorJoinType] = None,
         include_vector: INCLUDE_VECTOR = False,
         return_metadata: Optional[METADATA] = None,
@@ -165,6 +170,7 @@ class _HybridQueryExecutor(
         rerank: Optional[Rerank] = None,
         boost: Optional[BoostReturn] = None,
         diversity_selection: Optional[MMR] = None,
+        vector_index_params: Optional[VectorIndexParamsType] = None,
         target_vector: Optional[TargetVectorJoinType] = None,
         include_vector: INCLUDE_VECTOR = False,
         return_metadata: Optional[METADATA] = None,
@@ -191,6 +197,7 @@ class _HybridQueryExecutor(
         rerank: Optional[Rerank] = None,
         boost: Optional[BoostReturn] = None,
         diversity_selection: Optional[MMR] = None,
+        vector_index_params: Optional[VectorIndexParamsType] = None,
         target_vector: Optional[TargetVectorJoinType] = None,
         include_vector: INCLUDE_VECTOR = False,
         return_metadata: Optional[METADATA] = None,
@@ -219,6 +226,7 @@ class _HybridQueryExecutor(
         rerank: Optional[Rerank] = None,
         boost: Optional[BoostReturn] = None,
         diversity_selection: Optional[MMR] = None,
+        vector_index_params: Optional[VectorIndexParamsType] = None,
         target_vector: Optional[TargetVectorJoinType] = None,
         include_vector: INCLUDE_VECTOR = False,
         return_metadata: Optional[METADATA] = None,
@@ -245,6 +253,7 @@ class _HybridQueryExecutor(
         rerank: Optional[Rerank] = None,
         boost: Optional[BoostReturn] = None,
         diversity_selection: Optional[MMR] = None,
+        vector_index_params: Optional[VectorIndexParamsType] = None,
         target_vector: Optional[TargetVectorJoinType] = None,
         include_vector: INCLUDE_VECTOR = False,
         return_metadata: Optional[METADATA] = None,
@@ -271,6 +280,7 @@ class _HybridQueryExecutor(
         rerank: Optional[Rerank] = None,
         boost: Optional[BoostReturn] = None,
         diversity_selection: Optional[MMR] = None,
+        vector_index_params: Optional[VectorIndexParamsType] = None,
         target_vector: Optional[TargetVectorJoinType] = None,
         include_vector: INCLUDE_VECTOR = False,
         return_metadata: Optional[METADATA] = None,
@@ -297,6 +307,7 @@ class _HybridQueryExecutor(
         rerank: Optional[Rerank] = None,
         boost: Optional[BoostReturn] = None,
         diversity_selection: Optional[MMR] = None,
+        vector_index_params: Optional[VectorIndexParamsType] = None,
         target_vector: Optional[TargetVectorJoinType] = None,
         include_vector: INCLUDE_VECTOR = False,
         return_metadata: Optional[METADATA] = None,
@@ -323,6 +334,7 @@ class _HybridQueryExecutor(
         rerank: Optional[Rerank] = None,
         boost: Optional[BoostReturn] = None,
         diversity_selection: Optional[MMR] = None,
+        vector_index_params: Optional[VectorIndexParamsType] = None,
         target_vector: Optional[TargetVectorJoinType] = None,
         include_vector: INCLUDE_VECTOR = False,
         return_metadata: Optional[METADATA] = None,
@@ -349,6 +361,7 @@ class _HybridQueryExecutor(
         rerank: Optional[Rerank] = None,
         boost: Optional[BoostReturn] = None,
         diversity_selection: Optional[MMR] = None,
+        vector_index_params: Optional[VectorIndexParamsType] = None,
         target_vector: Optional[TargetVectorJoinType] = None,
         include_vector: INCLUDE_VECTOR = False,
         return_metadata: Optional[METADATA] = None,
@@ -376,6 +389,7 @@ class _HybridQueryExecutor(
         rerank: Optional[Rerank] = None,
         boost: Optional[BoostReturn] = None,
         diversity_selection: Optional[MMR] = None,
+        vector_index_params: Optional[VectorIndexParamsType] = None,
         target_vector: Optional[TargetVectorJoinType] = None,
         include_vector: INCLUDE_VECTOR = False,
         return_metadata: Optional[METADATA] = None,
@@ -403,6 +417,7 @@ class _HybridQueryExecutor(
         rerank: Optional[Rerank] = None,
         boost: Optional[BoostReturn] = None,
         diversity_selection: Optional[MMR] = None,
+        vector_index_params: Optional[VectorIndexParamsType] = None,
         target_vector: Optional[TargetVectorJoinType] = None,
         include_vector: INCLUDE_VECTOR = False,
         return_metadata: Optional[METADATA] = None,
@@ -419,7 +434,7 @@ class _HybridQueryExecutor(
             vector: The specific vector to search for. If not specified, the query is vectorized and used in the similarity search.
             query_properties: The properties to search in. If not specified, all properties are searched.
             fusion_type: The type of fusion to apply. If not specified, the default fusion type specified by the server is used.
-            limit: The maximum number of results to return. If not specified, the default limit specified by the server is returned.
+            limit: The maximum number of results to return. If not specified or set to `0`, the server's default limit is used.
             offset: The offset to start from. If not specified, the retrieval begins from the first object in the server.
             bm25_operator: The BM25 operator to use. If not specified, the default operator specified by the server is used.
             auto_limit: The maximum number of [autocut](https://weaviate.io/developers/weaviate/api/graphql/additional-operators#autocut) results to return. If not specified, no limit is applied.
@@ -428,6 +443,7 @@ class _HybridQueryExecutor(
             rerank: How the results should be reranked. NOTE: A `rerank-*` module must be enabled for this functionality to work.
             boost: A `Boost` that re-scores the search candidates to promote or demote objects without removing them.
             diversity_selection: An `MMR` selection applied to the fused results to diversify the returned objects. Requires Weaviate >= 1.38.6.
+            vector_index_params: Per-request vector index tuning built with ``VectorIndexParams.hnsw(...)`` or ``VectorIndexParams.hfresh(...)``, applied to every target vector; a mapping ``{target_vector_name: params}`` tunes each target of a multi-target search separately and leaves the others on the collection's configuration. Each index honours only the knobs it knows. Requires Weaviate >= 1.42.0.
             target_vector: The name of the vector space to search in for named vector configurations. Required if multiple spaces are configured.
             include_vector: Whether to include the vector in the results. If not specified, this is set to False.
             return_metadata: The metadata to return for each object, defaults to `None`.
@@ -445,7 +461,6 @@ class _HybridQueryExecutor(
 
         Raises:
             weaviate.exceptions.WeaviateQueryError: If the network connection to Weaviate fails.
-            weaviate.exceptions.WeaviateNotImplementedError: If a group by is provided and the Weaviate server version is lower than 1.25.0.
         """
 
         def resp(
@@ -483,6 +498,7 @@ class _HybridQueryExecutor(
             rerank=rerank,
             boost=boost,
             diversity_selection=diversity_selection,
+            vector_index_params=vector_index_params,
             target_vector=target_vector,
             return_metadata=self._parse_return_metadata(return_metadata, include_vector),
             return_properties=self._parse_return_properties(return_properties),
