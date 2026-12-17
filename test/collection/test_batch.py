@@ -198,6 +198,57 @@ def test_rest_chunks_keep_original_indices_when_added(
     assert first.errors[20].reference.index == 20
 
 
+def test_reference_add_many_keys_each_multi_target_beacon(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from weaviate.collections.classes.data import DataReference
+    from weaviate.collections.data.executor import _DataCollectionExecutor
+
+    data = object.__new__(_DataCollectionExecutor)
+    data._connection = SimpleNamespace(post=lambda *args, **kwargs: None)
+    data.name = "Test"
+    data._tenant = None
+    setattr(
+        data,
+        "_DataCollectionExecutor__batch_rest",
+        rest_module._BatchREST(None),
+    )
+    payload = [
+        {
+            "result": {
+                "status": "FAILED",
+                "errors": {"error": [{"message": f"missing target {index}"}]},
+            }
+        }
+        for index in range(2)
+    ]
+
+    def fake_execute(*args: object, response_callback: object, **kwargs: object) -> object:
+        response = httpx.Response(
+            200,
+            json=payload,
+            request=httpx.Request("POST", "http://test/batch/references"),
+        )
+        response._elapsed = timedelta(0)
+        return response_callback(response)  # type: ignore[operator]
+
+    monkeypatch.setattr(rest_module.executor, "execute", fake_execute)
+    result = data.reference_add_many(
+        [
+            DataReference(
+                from_property="cites",
+                from_uuid=uuid.uuid4(),
+                to_uuid=[uuid.uuid4(), uuid.uuid4()],
+            )
+        ]
+    )
+
+    assert result.has_errors
+    assert set(result.errors) == {0, 1}
+    assert result.errors[0].reference.index == 0
+    assert result.errors[1].reference.index == 1
+
+
 def test_wholesale_reference_failure_keeps_original_indices(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
