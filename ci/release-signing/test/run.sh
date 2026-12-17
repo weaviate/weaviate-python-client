@@ -150,6 +150,15 @@ d="$(variant nopin)"
 python3 "$FAKE" attest "$W/nopin.key" "$W/ca" "$d/challenge" "$d/nopin.attest"
 { cat "$W/allowed"; entry mallory "$pub"; } > "$W/allowed_nopin"
 expect_attest reject "a key made without the PIN" "$W/allowed_nopin" "$d"
+# OpenSSH's default application, a website's domain, and a longer name.
+for app in ssh: example.com ssh:weaviate-release2; do
+  pub="$(python3 "$FAKE" keygen "$W/app.key" 05 3 050700 1 "$app")"
+  d="$(variant "app-$app")"
+  python3 "$FAKE" attest "$W/app.key" "$W/ca" "$d/challenge" "$d/app.attest"
+  { cat "$W/allowed"; entry mallory "$pub"; } > "$W/allowed_app"
+  expect_out reject "a key with application $app" "the key's application is '$app'" \
+    python3 "$CHECK_ATTEST" "$W/allowed_app" "$d" --cas "$W/ca.pem"
+done
 # Firmware 5.6.9, 5.10.0, a version of two bytes, and none. All other keys have 5.7.0.
 for fw in 050609 050a00 0508 ''; do
   want=reject; [[ $fw != 050a00 ]] || want=accept
@@ -175,6 +184,24 @@ expect reject "pusher unknown" PUSHER= v-pin
 # alice may push her own tags, but not carol's.
 sed '/^alice/s/github:signer/github:alice/' "$W/allowed" > "$W/allowed_alice"
 expect reject "tag pushed by another listed signer" ALLOWED_SIGNERS="$W/allowed_alice" PUSHER=alice v-pin
+# git names the first line that holds the signing key, and a name can repeat,
+# change case or be a pattern. Only the key decides who may push.
+as() { sed "s/github:signer\$/github:$1/"; } # <login>
+{ cat "$W/allowed"; entry carol "$PUB_PIN" | as mallory; } > "$W/allowed_twice"
+expect reject "signer's key listed again for another login" ALLOWED_SIGNERS="$W/allowed_twice" PUSHER=mallory v-pin
+expect reject "signer's key listed again, signer pushes" ALLOWED_SIGNERS="$W/allowed_twice" v-pin
+{ entry mallory "$PUB_PIN" | as mallory; cat "$W/allowed"; } > "$W/allowed_renamed"
+expect reject "signer's key first listed under another name" ALLOWED_SIGNERS="$W/allowed_renamed" PUSHER=mallory v-pin
+{ entry '*' "$PUB_PIN" | as mallory; cat "$W/allowed"; } > "$W/allowed_pattern"
+expect reject "signer's key first listed under a pattern" ALLOWED_SIGNERS="$W/allowed_pattern" PUSHER=mallory v-pin
+for name in carol CAROL; do
+  { cat "$W/allowed"; entry "$name" "$PUB_OUTSIDER" | as mallory; } > "$W/allowed_name"
+  expect reject "signer's name as $name on another key and login" ALLOWED_SIGNERS="$W/allowed_name" ATTESTATIONS="$W/att-orphan" PUSHER=mallory v-pin
+done
+{ cat "$W/allowed"; entry carol "$PUB_OUTSIDER"; } > "$W/allowed_second"
+fake_tag v-second "$W/outsider.key"
+expect accept "signer's second key" ALLOWED_SIGNERS="$W/allowed_second" ATTESTATIONS="$W/att-orphan" v-second
+expect reject "signer's second key, pushed by another" ALLOWED_SIGNERS="$W/allowed_second" ATTESTATIONS="$W/att-orphan" PUSHER=alice v-second
 
 # Without overrides, as in CI, the allowlist is allowed_signers at the repo root
 # and the attestations and CAs sit next to the script.

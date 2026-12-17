@@ -100,9 +100,19 @@ NOW="$(date +%s)"
   || fail "$TAG was signed more than $((MAX_WAIT / 3600)) hours ago; tag the next version"
 
 # 6. The signer pushed the tag. A signature does not say which repo it is for, so
-#    anyone else could push a tag that the signer made in a fork.
-grep -qixF -- "$SIGNER github:${PUSHER:-}" <(cut -d' ' -f1,5 "$ALLOWED") \
-  || fail "$TAG was signed by $SIGNER but pushed by GitHub user '${PUSHER:-}', who is not that signer in allowed_signers; the signer must tag the next version and push it"
+#    anyone else could push a tag that the signer made in a fork. Go by the key,
+#    because other lines can repeat the signer's name: every line that holds the
+#    key must name the pusher.
+FP="$(sed -n 's/^Good "git" signature for .* key \(SHA256:[A-Za-z0-9+/]*\)$/\1/p' <<<"$VERIFY_OUT" | head -1)"
+[[ -n "$FP" ]] || fail "could not read the signing key's fingerprint: $VERIFY_OUT"
+LOGINS=""
+while read -r _ _ type key login; do
+  if [[ "$(ssh-keygen -l -f - <<<"$type $key" | cut -d' ' -f2)" == "$FP" ]]; then
+    LOGINS+="${login#github:}"$'\n'
+  fi
+done < <(grep -v -e '^#' -e '^ *$' "$ALLOWED")
+[[ -n "$LOGINS" && -n "${PUSHER:-}" ]] && ! grep -qvixF -- "$PUSHER" <<<"${LOGINS%$'\n'}" \
+  || fail "$TAG was signed by $SIGNER but pushed by GitHub user '${PUSHER:-}', and allowed_signers does not list the key $FP for that user alone; the signer must tag the next version and push it"
 
 echo "ACCEPTED: $TAG -> $SHA"
 echo "  signer: $SIGNER, who pushed it as GitHub user $PUSHER"

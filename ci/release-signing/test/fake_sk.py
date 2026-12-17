@@ -5,7 +5,7 @@ Lets the test suite produce "sk-ssh-ed25519" signatures without hardware, with
 any flags it likes. It also shows why enrolment needs attestation: nothing in
 the key format itself proves a real YubiKey was involved.
 
-  fake_sk.py keygen <keyfile> [flags-hex] [credProtect] [firmware-hex] [pin]
+  fake_sk.py keygen <keyfile> [flags-hex] [credProtect] [firmware-hex] [pin] [application]
                                               write key, print public key line;
                                               credProtect 3 (default) is what
                                               ssh-keygen -O verify-required sets,
@@ -13,7 +13,9 @@ the key format itself proves a real YubiKey was involved.
                                               firmware (default 050700) goes in
                                               the attestation certificate, and
                                               "" leaves it out; pin 0 attests that
-                                              the key was made without the PIN
+                                              the key was made without the PIN;
+                                              application is ssh:weaviate-release
+                                              by default
   fake_sk.py -Y sign -n <ns> -f <keyfile> <file>
                                               drop-in for git's gpg.ssh.program
   fake_sk.py ca <prefix>                      write a test CA, <prefix>.key/.pem
@@ -40,7 +42,6 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from cryptography.x509.oid import NameOID
 
 KEY_TYPE = b"sk-ssh-ed25519@openssh.com"
-APPLICATION = b"ssh:"
 FIRMWARE_OID = x509.ObjectIdentifier("1.3.6.1.4.1.41482.13.1")
 
 
@@ -54,12 +55,12 @@ def load(path):
     return Ed25519PrivateKey.from_private_bytes(bytes.fromhex(k["seed"])), k
 
 
-def pub_blob(priv):
+def pub_blob(priv, application):
     raw = priv.public_key().public_bytes(serialization.Encoding.Raw, serialization.PublicFormat.Raw)
-    return s(KEY_TYPE) + s(raw) + s(APPLICATION)
+    return s(KEY_TYPE) + s(raw) + s(application.encode())
 
 
-def keygen(path, flags, cred_protect, firmware, pin):
+def keygen(path, flags, cred_protect, firmware, pin, application):
     seed = os.urandom(32)
     key = {
         "seed": seed.hex(),
@@ -67,11 +68,12 @@ def keygen(path, flags, cred_protect, firmware, pin):
         "credProtect": cred_protect,
         "firmware": firmware,
         "pin": pin,
+        "application": application,
     }
     with open(path, "w") as f:
         json.dump(key, f)
     priv = Ed25519PrivateKey.from_private_bytes(seed)
-    print(f"{KEY_TYPE.decode()} {base64.b64encode(pub_blob(priv)).decode()}")
+    print(f"{KEY_TYPE.decode()} {base64.b64encode(pub_blob(priv, application)).decode()}")
 
 
 def sign(keyfile, namespace, target):
@@ -86,7 +88,7 @@ def sign(keyfile, namespace, target):
     counter = 1
     # What a FIDO authenticator signs: rpIdHash || flags || counter || msgHash
     authenticator_input = (
-        hashlib.sha256(APPLICATION).digest()
+        hashlib.sha256(k["application"].encode()).digest()
         + bytes([flags])
         + struct.pack(">I", counter)
         + hashlib.sha256(signed_data).digest()
@@ -96,7 +98,7 @@ def sign(keyfile, namespace, target):
     envelope = (
         b"SSHSIG"
         + struct.pack(">I", 1)
-        + s(pub_blob(priv))
+        + s(pub_blob(priv, k["application"]))
         + s(namespace)
         + s(b"")
         + s(hash_alg)
@@ -156,7 +158,7 @@ def authenticator_data(keyfile):
     flags = 0x41 | (0x04 if k["pin"] else 0) | (0x80 if ext else 0)
     # rpIdHash || flags || counter || aaguid || credential || extensions
     return (
-        hashlib.sha256(APPLICATION).digest()
+        hashlib.sha256(k["application"].encode()).digest()
         + bytes([flags])
         + struct.pack(">I", 0)
         + bytes(16)
@@ -195,8 +197,9 @@ def attest(keyfile, ca_prefix, challenge_file, out, other_keyfile=None):
 def main():
     a = sys.argv[1:]
     if a and a[0] == "keygen":
-        flags, cred_protect, firmware, pin = a[2:] + ["01", "3", "050700", "1"][len(a) - 2 :]
-        keygen(a[1], int(flags, 16), int(cred_protect), firmware, pin == "1")
+        defaults = ["01", "3", "050700", "1", "ssh:weaviate-release"]
+        flags, cred_protect, firmware, pin, application = a[2:] + defaults[len(a) - 2 :]
+        keygen(a[1], int(flags, 16), int(cred_protect), firmware, pin == "1", application)
     elif a and a[0] == "ca":
         ca(a[1])
     elif a and a[0] == "attest" and len(a) in (5, 6):

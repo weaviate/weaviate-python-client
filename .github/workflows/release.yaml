@@ -97,7 +97,9 @@ jobs:
           fetch-depth: 0   # setuptools_scm reads the version from the tag
           persist-credentials: false
       - *setup-python
-      - run: ci/build-dist.sh
+      # setuptools_scm takes the newest tag on the commit, and anyone who can push
+      # tags can add one. So build the version of the tag that verify checked.
+      - run: SETUPTOOLS_SCM_PRETEND_VERSION="${TAG#v}" ci/build-dist.sh
       # publish runs this step again. Off main, the tagged commit's own
       # ci/build-dist.sh built these files, so check the version they carry and
       # not only the tag name.

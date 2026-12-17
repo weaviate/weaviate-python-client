@@ -13,6 +13,7 @@ was generated, meets all of these:
   - that certificate's key signed the authenticator data together with the
     SHA-256 of the challenge file, as OpenSSH asks the YubiKey to;
   - the authenticator data holds the key's public key and application;
+  - that application is ssh:weaviate-release;
   - it shows that the YubiKey's PIN was entered when the key was generated;
   - it also holds credProtect 3, so the YubiKey never signs without its PIN.
 Every .attest file must prove some key, so removing a key means removing its
@@ -38,6 +39,9 @@ ED25519 = b"sk-ssh-ed25519@openssh.com"
 ECDSA = b"sk-ecdsa-sha2-nistp256@openssh.com"
 # COSE_Key fields each key type must carry: kty, alg and crv.
 COSE_TYPE = {ED25519: {1: 1, 3: -8, -1: 6}, ECDSA: {1: 2, 3: -7, -1: 1}}
+# With a website's domain here instead, a passkey prompt on that site could get
+# the key to sign a tag. Browsers let no site use an application like this one.
+APPLICATION = b"ssh:weaviate-release"
 FLAG_UV = 0x04  # user verified (PIN / biometric)
 FLAG_AT = 0x40  # authenticator data holds attested credential data
 FLAG_ED = 0x80  # authenticator data holds extensions
@@ -270,6 +274,11 @@ def main():
                 )
                 if fields[2].encode() != key_type:
                     raise Reject("key type label does not match the key")
+                if application != APPLICATION:
+                    raise Reject(
+                        f"the key's application is {application.decode('ascii', 'replace')!r}; "
+                        f"generate the key with -O application={APPLICATION.decode()}"
+                    )
             except (Reject, ValueError) as e:
                 errors.append(f"allowlist line {n}: {e}")
                 continue

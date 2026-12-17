@@ -46,7 +46,7 @@ Each YubiKey needs firmware 5.7.0 or later, because the attestation of an older 
      -O challenge=ci/release-signing/attestations/challenge \
      -O write-attestation="${key}.attestation"
    ```
-   `-O resident` stores the key on the YubiKey, which makes it ask for the PIN when the key is generated. If it does not ask, the YubiKey has no PIN yet, so set one and generate the key again; CI rejects a key made without the PIN. `-O application=ssh:weaviate-release` keeps the key separate from any other SSH key stored there.
+   `-O resident` stores the key on the YubiKey, which makes it ask for the PIN when the key is generated. If it does not ask, the YubiKey has no PIN yet, so set one and generate the key again; CI rejects a key made without the PIN. `-O application=ssh:weaviate-release` keeps the key separate from any other SSH key stored there. CI rejects a key with any other application, because one made for a website's domain could sign a release tag through a passkey prompt on that site.
 2. Copy the attestation into the repo, then add a comment line naming you and the YubiKey to `allowed_signers`, followed by the key and your GitHub login. CI accepts your tags only when that account pushes them. It rejects any character in that file that is not printable ASCII, so write your name without accents:
    ```
    cp "${key}.attestation" "ci/release-signing/attestations/$(git config user.email)-${label}.attest"
