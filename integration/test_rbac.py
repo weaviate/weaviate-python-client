@@ -539,6 +539,7 @@ RBAC_AUTH_CREDS = Auth.api_key("admin-key")
                 tenants_permissions=[],
                 replicate_permissions=[],
                 groups_permissions=[],
+                namespaces_permissions=[],
             ),
             42,  # Minimum version for backup users/roles permissions
         ),
@@ -563,6 +564,7 @@ RBAC_AUTH_CREDS = Auth.api_key("admin-key")
                 tenants_permissions=[],
                 replicate_permissions=[],
                 groups_permissions=[],
+                namespaces_permissions=[],
             ),
             42,  # Minimum version for backup permissions on roles and users
         ),
@@ -587,6 +589,7 @@ RBAC_AUTH_CREDS = Auth.api_key("admin-key")
                 tenants_permissions=[],
                 replicate_permissions=[],
                 groups_permissions=[],
+                namespaces_permissions=[],
             ),
             42,  # Minimum version for backup permissions on roles and users
         ),
