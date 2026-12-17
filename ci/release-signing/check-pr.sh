@@ -13,6 +13,11 @@ DIR=ci/release-signing
 
 fail() { echo "REJECTED: $*" >&2; exit 1; }
 
+# With several merge bases, git and GitHub can each compare with a different one,
+# and neither may show that the PR restores a removed signer.
+BASE="$(git merge-base --all HEAD "$PR")" || fail "the PR shares no commit with main"
+[[ "$BASE" != *$'\n'* ]] || fail "the PR has more than one merge base with main; merge main into the PR"
+
 # The three dots leave out what main changed after the PR branched off.
 changed() { git diff --no-renames --name-only "HEAD...$PR" -- "$@"; }
 
@@ -40,3 +45,19 @@ done < <(git ls-tree -z --name-only "$PR:$DIR/attestations")
 
 "$HERE/check-allowlist.sh" "$T/allowed_signers"
 python3 -P "$HERE/check-attestations.py" "$T/allowed_signers" "$T/attestations"
+
+# An attestation proves that a key is on a YubiKey, but not whose YubiKey it is.
+OLD="$(git cat-file blob "$BASE:allowed_signers" 2>/dev/null)" || OLD=""
+NEW=""
+while IFS= read -r line || [[ -n "$line" ]]; do
+  [[ -z "${line// }" || "$line" == \#* ]] && continue
+  grep -qxF -- "$line" <<<"$OLD" && continue
+  read -r name _ type key github <<<"$line"
+  NEW+="  $name $github $(ssh-keygen -l -f - <<<"$type $key" | cut -d' ' -f2)"$'\n'
+done < "$T/allowed_signers"
+if [[ -n "$NEW" ]]; then
+  echo "NEW KEYS. Before you approve, confirm each fingerprint and GitHub login with that person directly, not in the PR:"
+  printf '%s' "$NEW"
+else
+  echo "The PR adds no key"
+fi

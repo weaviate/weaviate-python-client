@@ -4,7 +4,8 @@ run-name: Release ${{ github.event.workflow_run.head_branch }} at ${{ github.eve
 
 # Runs from main, never from the tagged commit, so whoever pushes the tag
 # can't change these checks. PyPI's Trusted Publisher names this file.
-# Only a tag signed with a YubiKey listed in allowed_signers publishes.
+# Only a tag signed with a YubiKey listed in allowed_signers, and pushed by that
+# signer, publishes.
 on:
   workflow_run:
     workflows: [Main]
@@ -33,6 +34,7 @@ jobs:
       RUN_STARTED_AT: ${{ github.event.workflow_run.run_started_at }}
       # Still the tag's pusher after someone else re-runs Main.
       PUSHER: ${{ github.event.workflow_run.actor.login }}
+      PUSHER_ID: ${{ github.event.workflow_run.actor.id }}
     # publish repeats each anchored step below through its alias.
     steps:
       - &checkout-main
@@ -62,27 +64,20 @@ jobs:
         run: "pip install --require-hashes --only-binary :all: -r ci/release-signing/requirements.txt"
       # The scripts, allowed_signers and the attestations come from main, checked out above.
       - &verify-tag
-        name: The tag is YubiKey-signed by an allowed signer within an hour and points at the tested commit
+        name: An allowed signer YubiKey-signed the tag within an hour, pushed it, and tagged the tested commit
         run: |
           git fetch --no-tags origin "+refs/tags/${TAG}:refs/tags/${TAG}" \
             || { echo "REJECTED: could not fetch tag $TAG from origin" >&2; exit 1; }
           started_at=$(date -d "${RUN_STARTED_AT:?}" +%s)
           out=$(STARTED_AT=$started_at ci/release-signing/verify-tag.sh "$TAG" "$HEAD_SHA")
-          out+=$'\n'"  pushed by: $PUSHER"
           echo "$out"
           printf '```\n%s\n```\n' "$out" >> "$GITHUB_STEP_SUMMARY"
-      - &final-on-main
-        name: A final release's commit is on main's first-parent line
+      - &check-commit
+        name: A final version is on main and in the changelog; warn if a pre-release is not on main
         run: |
-          # Full ref name: git resolves a tag named origin/main before the branch.
-          # First parent only: a merged PR's own commits are on main too, but
-          # review covered only the merge.
-          if [[ $TAG =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
-            grep -qxF "$HEAD_SHA" <(git rev-list --first-parent refs/remotes/origin/main) || {
-              echo "REJECTED: $TAG is a final release, but $HEAD_SHA is not on main's first-parent line; tag the merge commit on main" >&2
-              exit 1
-            }
-          fi
+          out=$(ci/release-signing/check-commit.sh "$TAG" "$HEAD_SHA")
+          echo "$out"
+          echo "$out" >> "$GITHUB_STEP_SUMMARY"
 
   # Builds the tagged commit again instead of publishing the Main run's files,
   # which any job of that run can replace. Its wheels must match the Main run's,
@@ -155,15 +150,22 @@ jobs:
       url: https://pypi.org/project/weaviate-client/
     permissions:
       contents: read
+      actions: read     # read who approved this run
       id-token: write   # Trusted Publishing
     env: *tag-env
     steps:
       - *checkout-main
       - *no-symlinks
+      - name: Someone other than the tag's pusher approved this release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/approvals" \
+            | ci/release-signing/check-approver.sh "$PUSHER_ID"
       - *setup-python
       - *install-requirements
       - *verify-tag
-      - *final-on-main
+      - *check-commit
       # The download keeps files already in dist/, and the upload sends all of
       # them, so a file merged to main under dist/ would be published too.
       - run: rm -rf dist
@@ -181,14 +183,10 @@ jobs:
     permissions:
       contents: write   # create the draft release
     steps:
-      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8
-        with:
-          name: weaviate-python-client-dist
-          path: dist
+      # Attach no wheels: anyone with write access can replace a release's files.
       - uses: softprops/action-gh-release@de2c0eb89ae2a093876385947365aca7b0e5f844 # v1
         with:
           # github.ref is main here, so name the tag.
           tag_name: ${{ github.event.workflow_run.head_branch }}
           generate_release_notes: true
           draft: true
-          files: dist/*.whl

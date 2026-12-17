@@ -31,4 +31,7 @@ jobs:
           PR_HEAD: ${{ github.event.pull_request.head.sha }}
         run: |
           git fetch --no-tags origin "$PR_HEAD"
-          ci/release-signing/check-pr.sh "$PR_HEAD"
+          out=$(ci/release-signing/check-pr.sh "$PR_HEAD")
+          echo "$out"
+          # The approvers read the new keys' fingerprints here.
+          printf '```\n%s\n```\n' "$out" >> "$GITHUB_STEP_SUMMARY"

@@ -5,14 +5,15 @@ Lets the test suite produce "sk-ssh-ed25519" signatures without hardware, with
 any flags it likes. It also shows why enrolment needs attestation: nothing in
 the key format itself proves a real YubiKey was involved.
 
-  fake_sk.py keygen <keyfile> [flags-hex] [credProtect] [firmware-hex]
+  fake_sk.py keygen <keyfile> [flags-hex] [credProtect] [firmware-hex] [pin]
                                               write key, print public key line;
                                               credProtect 3 (default) is what
                                               ssh-keygen -O verify-required sets,
                                               0 leaves the extension out;
                                               firmware (default 050700) goes in
                                               the attestation certificate, and
-                                              "" leaves it out
+                                              "" leaves it out; pin 0 attests that
+                                              the key was made without the PIN
   fake_sk.py -Y sign -n <ns> -f <keyfile> <file>
                                               drop-in for git's gpg.ssh.program
   fake_sk.py ca <prefix>                      write a test CA, <prefix>.key/.pem
@@ -58,9 +59,15 @@ def pub_blob(priv):
     return s(KEY_TYPE) + s(raw) + s(APPLICATION)
 
 
-def keygen(path, flags, cred_protect, firmware):
+def keygen(path, flags, cred_protect, firmware, pin):
     seed = os.urandom(32)
-    key = {"seed": seed.hex(), "flags": flags, "credProtect": cred_protect, "firmware": firmware}
+    key = {
+        "seed": seed.hex(),
+        "flags": flags,
+        "credProtect": cred_protect,
+        "firmware": firmware,
+        "pin": pin,
+    }
     with open(path, "w") as f:
         json.dump(key, f)
     priv = Ed25519PrivateKey.from_private_bytes(seed)
@@ -145,11 +152,12 @@ def authenticator_data(keyfile):
     cred_id = hashlib.sha256(raw).digest()
     # CBOR {"credProtect": <n>}
     ext = b"\xa1\x6bcredProtect" + bytes([k["credProtect"]]) if k["credProtect"] else b""
-    # rpIdHash || flags (user present, attested data, extensions) || counter ||
-    # aaguid || credential || extensions
+    # User present, PIN entered, attested data, extensions.
+    flags = 0x41 | (0x04 if k["pin"] else 0) | (0x80 if ext else 0)
+    # rpIdHash || flags || counter || aaguid || credential || extensions
     return (
         hashlib.sha256(APPLICATION).digest()
-        + bytes([0xC1 if ext else 0x41])
+        + bytes([flags])
         + struct.pack(">I", 0)
         + bytes(16)
         + struct.pack(">H", len(cred_id))
@@ -187,8 +195,8 @@ def attest(keyfile, ca_prefix, challenge_file, out, other_keyfile=None):
 def main():
     a = sys.argv[1:]
     if a and a[0] == "keygen":
-        flags, cred_protect, firmware = a[2:] + ["01", "3", "050700"][len(a) - 2 :]
-        keygen(a[1], int(flags, 16), int(cred_protect), firmware)
+        flags, cred_protect, firmware, pin = a[2:] + ["01", "3", "050700", "1"][len(a) - 2 :]
+        keygen(a[1], int(flags, 16), int(cred_protect), firmware, pin == "1")
     elif a and a[0] == "ca":
         ca(a[1])
     elif a and a[0] == "attest" and len(a) in (5, 6):

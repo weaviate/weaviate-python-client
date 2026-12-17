@@ -1,11 +1,13 @@
 #!/usr/bin/env bash
 # Decide whether a pushed release tag was signed, with a YubiKey's PIN and touch,
-# by a key in allowed_signers. release.yaml runs this from main before it publishes.
+# by a key in allowed_signers whose owner also pushed it. release.yaml runs this
+# from main before it publishes.
 #
 # Usage: verify-tag.sh <tag-name> [expected-commit-sha]
 # Run from inside the repo that holds the tag.
 #
 # Environment:
+#   PUSHER            GitHub login that pushed the tag (required)
 #   ALLOWED_SIGNERS   allowlist file (default: allowed_signers at the repo root)
 #   ATTESTATIONS      attestation dir (default: attestations next to this script)
 #   FIDO_CAS          CAs an attestation must chain to (default: yubico-fido-cas.pem)
@@ -54,6 +56,9 @@ TAG_BODY="$(git cat-file tag "$REF")"
   || fail "$TAG does not point at a commit"
 [[ "$(sed -n 's/^tag //p' <<<"$TAG_BODY" | head -1)" == "$TAG" ]] \
   || fail "tag object was signed under a different name than $TAG"
+# git drops gpgsig lines before it checks the signature, so nobody signed them.
+[[ "$(sed -e '/^$/q' -e 's/ .*/:/' <<<"$TAG_BODY")" == $'object:\ntype:\ntag:\ntagger:' ]] \
+  || fail "$TAG has header lines other than one each of object, type, tag and tagger"
 # A forged object can say "type commit" and point at a tree.
 SHA="$(git rev-parse -q --verify "$REF^{commit}" 2>/dev/null)" \
   || fail "$TAG does not point at a commit"
@@ -82,8 +87,8 @@ FLAGS_OUT="$(python3 -P "$HERE/sk_flags.py" ${UV_ARG[@]+"${UV_ARG[@]}"} <<<"$TAG
 #    laptop or an old tag's re-run publishes nothing. The tagger date is part
 #    of what the signer signed. Only the header counts, not the message.
 TAGGED_AT="$(sed -n -e '/^$/q' -e 's/^tagger .*> \([0-9][0-9]*\) [-+][0-9][0-9][0-9][0-9]$/\1/p' <<<"$TAG_BODY")"
-# Bash carries on after an arithmetic error, which two tagger lines would cause.
-[[ "$TAGGED_AT" =~ ^[0-9]{1,11}$ ]] || fail "$TAG does not have exactly one valid tagger date"
+# Bash carries on after an arithmetic error, which a missing date would cause.
+[[ "$TAGGED_AT" =~ ^[0-9]{1,11}$ ]] || fail "$TAG does not have a valid tagger date"
 AGE=$((10#$STARTED_AT - 10#$TAGGED_AT))
 (( AGE <= MAX_AGE )) \
   || fail "$TAG was signed $((AGE / 60)) minutes before its CI run started, over the limit of $((MAX_AGE / 60)); tag the next version"
@@ -94,8 +99,13 @@ NOW="$(date +%s)"
 (( NOW - 10#$TAGGED_AT <= MAX_WAIT )) \
   || fail "$TAG was signed more than $((MAX_WAIT / 3600)) hours ago; tag the next version"
 
+# 6. The signer pushed the tag. A signature does not say which repo it is for, so
+#    anyone else could push a tag that the signer made in a fork.
+grep -qixF -- "$SIGNER github:${PUSHER:-}" <(cut -d' ' -f1,5 "$ALLOWED") \
+  || fail "$TAG was signed by $SIGNER but pushed by GitHub user '${PUSHER:-}', who is not that signer in allowed_signers; the signer must tag the next version and push it"
+
 echo "ACCEPTED: $TAG -> $SHA"
-echo "  signer: $SIGNER"
+echo "  signer: $SIGNER, who pushed it as GitHub user $PUSHER"
 echo "  $FLAGS_OUT"
 echo "  signed $((AGE / 60)) minutes before its CI run started"
 DECIDED=1

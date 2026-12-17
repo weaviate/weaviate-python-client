@@ -4,14 +4,16 @@
 Usage: check-attestations.py <allowed_signers> <attestations-dir> [--cas <pem>]
 
 A key passes only if some <attestations-dir>/*.attest file, written by
-`ssh-keygen -O verify-required -O challenge=<attestations-dir>/challenge
--O write-attestation=...` when the key was generated, meets all of these:
+`ssh-keygen -O resident -O verify-required
+-O challenge=<attestations-dir>/challenge -O write-attestation=...` when the key
+was generated, meets all of these:
   - its certificate was issued by a CA in --cas (default: yubico-fido-cas.pem
     next to this script);
   - that certificate names YubiKey firmware 5.7.0 or later;
   - that certificate's key signed the authenticator data together with the
     SHA-256 of the challenge file, as OpenSSH asks the YubiKey to;
   - the authenticator data holds the key's public key and application;
+  - it shows that the YubiKey's PIN was entered when the key was generated;
   - it also holds credProtect 3, so the YubiKey never signs without its PIN.
 Every .attest file must prove some key, so removing a key means removing its
 file too, and adding the key back needs the file back in the same diff. The
@@ -36,6 +38,7 @@ ED25519 = b"sk-ssh-ed25519@openssh.com"
 ECDSA = b"sk-ecdsa-sha2-nistp256@openssh.com"
 # COSE_Key fields each key type must carry: kty, alg and crv.
 COSE_TYPE = {ED25519: {1: 1, 3: -8, -1: 6}, ECDSA: {1: 2, 3: -7, -1: 1}}
+FLAG_UV = 0x04  # user verified (PIN / biometric)
 FLAG_AT = 0x40  # authenticator data holds attested credential data
 FLAG_ED = 0x80  # authenticator data holds extensions
 CURVE_HASH = {"secp256r1": hashes.SHA256, "secp384r1": hashes.SHA384}
@@ -205,8 +208,13 @@ def read_attestation(path, cas, challenge):
         raise Reject("authenticator data holds no credential")
     (cred_id_len,) = struct.unpack(">H", auth_data[53:55])
     cose, pos = cbor(auth_data, 55 + cred_id_len)
-    # The PIN flag verify-tag.sh checks is not enough: whoever finds a YubiKey
-    # that has no PIN can set one, and then sign with any key lacking credProtect 3.
+    # Whoever finds a YubiKey that has no PIN can set one and then sign, so the PIN
+    # must be older than the key. Only a reset removes a PIN, and it destroys the key.
+    if not auth_data[32] & FLAG_UV:
+        raise Reject(
+            "the key was made without the YubiKey's PIN; set one, then generate "
+            "the key again with -O resident"
+        )
     extensions = cbor(auth_data, pos)[0] if auth_data[32] & FLAG_ED else None
     if not isinstance(extensions, dict) or extensions.get("credProtect") != 3:
         raise Reject("credProtect is not 3; generate the key with -O verify-required")
@@ -255,8 +263,8 @@ def main():
                 continue
             fields = line.split(" ")
             try:
-                if len(fields) != 4:
-                    raise Reject("not '<email> namespaces=\"git\" <type> <key>'")
+                if len(fields) != 5:
+                    raise Reject("not '<email> namespaces=\"git\" <type> <key> github:<login>'")
                 key_type, point, application = parse_ssh_key(
                     base64.b64decode(fields[3], validate=True)
                 )
