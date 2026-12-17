@@ -29,6 +29,13 @@ CHECKS="$(changed "$DIR" ":(exclude,glob)$DIR/attestations/*.attest" ":(exclude)
 [[ -z "$CHECKS" ]] || fail "the PR changes the checks themselves, so main's copy cannot vouch for it. Review these by hand, and enrol signers in a separate PR:
 $CHECKS"
 
+# release.yaml runs these packages where it checks a tag, builds and publishes.
+# Approvers who look for new keys could miss a change to them.
+SIGNERS="$(changed allowed_signers "$DIR/attestations")"
+PACKAGES="$(changed "$DIR/requirements.txt" ci/build-requirements.txt)"
+[[ -z "$SIGNERS" || -z "$PACKAGES" ]] || fail "the PR changes both release signers and packages that CI installs. Move these to a separate PR:
+$PACKAGES"
+
 ODD="$(git ls-tree -r "$PR" -- allowed_signers "$DIR" | awk '$1 != "100644" && $1 != "100755"')"
 [[ -z "$ODD" ]] || fail "the PR adds something other than a regular file: $ODD"
 
@@ -49,12 +56,24 @@ python3 -P "$HERE/check-attestations.py" "$T/allowed_signers" "$T/attestations"
 # An attestation proves that a key is on a YubiKey, but not whose YubiKey it is.
 OLD="$(git cat-file blob "$BASE:allowed_signers" 2>/dev/null)" || OLD=""
 NEW=""
+: > "$T/new_keys"
 while IFS= read -r line || [[ -n "$line" ]]; do
   [[ -z "${line// }" || "$line" == \#* ]] && continue
-  grep -qxF -- "$line" <<<"$OLD" && continue
   read -r name _ type key github <<<"$line"
+  grep -qxF -- "$key" <(cut -d' ' -f4 <<<"$OLD") || printf '%s\n' "$line" >> "$T/new_keys"
+  grep -qxF -- "$line" <<<"$OLD" && continue
   NEW+="  $name $github $(ssh-keygen -l -f - <<<"$type $key" | cut -d' ' -f2)"$'\n'
 done < "$T/allowed_signers"
+
+# A PR that copies a listed key's attestation still merges cleanly after main
+# removes that key, and brings it back. Comparing with the merge base, not with
+# main, also rejects the copy when main removes the key after this check ran.
+for f in "$T"/attestations/*.attest; do
+  if git cat-file blob "$BASE:$DIR/attestations/${f##*/}" 2>/dev/null | cmp -s - "$f"; then rm "$f"; fi
+done
+python3 -P "$HERE/check-attestations.py" "$T/new_keys" "$T/attestations" >/dev/null \
+  || fail "each .attest file the PR adds, changes or renames must prove a key that allowed_signers did not list where the PR branched off"
+
 if [[ -n "$NEW" ]]; then
   echo "NEW KEYS. Before you approve, confirm each fingerprint and GitHub login with that person directly, not in the PR:"
   printf '%s' "$NEW"

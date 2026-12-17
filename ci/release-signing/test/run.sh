@@ -338,6 +338,12 @@ pr_challenge() { echo other > $S/attestations/challenge; }
 pr_moved() { git mv ci tools; }
 pr_link() { enrol; ln -sf pin.attest $S/attestations/link.attest; }
 pr_authority() { cp "$W/allowed_ca" allowed_signers; }
+pr_replace() { pr_remove; entry carol "$PUB_OUTSIDER" >> allowed_signers; cp "$W/att-orphan/outsider.attest" $S/attestations/; }
+# After main removes carol, either of these still merges cleanly and lists that key again.
+pr_copy() { grep '^carol' "$W/allowed" >> allowed_signers; cp $S/attestations/pin.attest $S/attestations/copy.attest; }
+pr_copy_relogin() { pr_relogin; cp $S/attestations/pin.attest $S/attestations/copy.attest; }
+pr_enrol_packages() { enrol; pr_packages; }
+pr_remove_build() { pr_remove; echo "# bump" > ci/build-requirements.txt; }
 expect_pr accept "PR that touches nothing here" "changes no release signer" pr_other
 expect_pr accept "PR that bumps the pinned packages" "The PR adds no key" pr_packages
 fingerprint() { ssh-keygen -l -f - <<<"$1" | cut -d' ' -f2; }
@@ -345,6 +351,11 @@ NEW="not in the PR:"$'\n'"  " # only the key that follows is listed as new
 expect_pr accept "PR that enrols an attested key" "${NEW}mallory@example.com github:signer $(fingerprint "$PUB_OUTSIDER")" enrol
 expect_pr accept "PR that changes a signer's GitHub login" "${NEW}carol@example.com github:mallory $(fingerprint "$PUB_PIN")" pr_relogin
 expect_pr accept "PR that removes a signer" "The PR adds no key" pr_remove
+expect_pr accept "PR that replaces a signer's key" "${NEW}carol@example.com github:signer $(fingerprint "$PUB_OUTSIDER")" pr_replace
+expect_pr reject "PR that copies a listed key's attestation" "copy.attest: proves no key" pr_copy
+expect_pr reject "PR that does so under another GitHub login" "copy.attest: proves no key" pr_copy_relogin
+expect_pr reject "PR that enrols a key and bumps the packages" "separate PR:"$'\n'"$S/requirements.txt" pr_enrol_packages
+expect_pr reject "PR that removes a signer and bumps build packages" "separate PR:"$'\n'"ci/build-requirements.txt" pr_remove_build
 expect_pr reject "PR that enrols a key without attestation" "proves this key was generated on a YubiKey" pr_no_proof
 expect_pr reject "PR that brings its own CA" "$S/yubico-fido-cas.pem" pr_own_ca
 expect_pr reject "PR that replaces a check script" "$S/check-attestations.py" pr_own_script

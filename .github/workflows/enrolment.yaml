@@ -1,4 +1,6 @@
 name: Enrolment
+# Approvers find a PR's run by this name in the Actions tab; see RELEASING.md.
+run-name: "Enrolment check of PR #${{ github.event.pull_request.number }} at ${{ github.event.pull_request.head.sha }}"
 
 # pull_request_target takes this file, the scripts and the CAs from main. The
 # release-signing job in main.yaml runs the PR's copies, which a PR can change to
