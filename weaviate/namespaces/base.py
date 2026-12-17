@@ -22,7 +22,7 @@ class _NamespacesExecutor(Generic[ConnectionType]):
     @staticmethod
     def _ns_from_dict(data: Dict[str, Any]) -> Namespace:
         home_nodes = data.get("home_nodes") or []
-        # Older servers return only the single "home_node" field.
+        # A node older than 1.41, reached during a rolling upgrade, returns only "home_node".
         if not home_nodes and data.get("home_node"):
             home_nodes = [data["home_node"]]
         return Namespace(
@@ -36,13 +36,25 @@ class _NamespacesExecutor(Generic[ConnectionType]):
     ) -> executor.Result[Namespace]:
         """Create a new namespace.
 
+        On a multi-node cluster the call returns once the namespace is committed, which can be
+        before the node that received it has applied it. Requests that use the namespace right
+        away can be refused for a moment.
+
         Args:
-            name: The namespace name. Must be 3-36 lowercase alphanumeric characters starting with a letter.
-            home_nodes: The cluster nodes to place this namespace's shards on, in placement order. Each
-                must be a current storage candidate. When omitted, the cluster picks them automatically.
+            name: The namespace name: 3-36 characters of lowercase letters, digits and hyphens,
+                starting and ending with a letter or digit. Reserved names, such as `admin` or
+                `default`, are refused.
+            home_nodes: The cluster nodes that hold this namespace's shards. Entries must be distinct
+                storage nodes, at most 64. A collection with replication factor N is placed on N of
+                them. When omitted or empty, the server picks `REPLICATION_MAXIMUM_FACTOR` nodes, or
+                every storage node when there are fewer.
 
         Returns:
             The created Namespace.
+
+        Raises:
+            weaviate.exceptions.UnexpectedStatusCodeError: The name is invalid or taken (also while a
+                namespace of that name is being deleted), or `home_nodes` is invalid.
         """
         self._check_version()
 
@@ -65,15 +77,17 @@ class _NamespacesExecutor(Generic[ConnectionType]):
         )
 
     def update(self, *, name: str, home_nodes: List[str]) -> executor.Result[Namespace]:
-        """Update the home nodes of an existing namespace.
+        """Replace the home nodes of an existing namespace.
 
-        Changing the home nodes only affects future placement decisions; existing live shards
-        are not moved.
+        The new list applies to collections and tenants placed after the update. Existing shards
+        stay on their nodes. Allowed while the namespace is suspended, refused while it is being
+        deleted.
 
         Args:
             name: The name of the namespace to update.
-            home_nodes: The cluster nodes to use for future placements, in placement order. Must not be
-                empty, and each must be a current storage candidate.
+            home_nodes: The new home nodes. Must not be empty, must hold distinct storage nodes, and
+                must have at least as many entries as the largest replication factor of the
+                namespace's collections.
 
         Returns:
             The updated Namespace.
@@ -121,7 +135,10 @@ class _NamespacesExecutor(Generic[ConnectionType]):
         )
 
     def list_all(self) -> executor.Result[List[Namespace]]:
-        """List all namespaces visible to the current principal.
+        """List the namespaces the caller may manage.
+
+        Namespaces the caller lacks `manage_namespaces` on are left out, so a namespaced user always
+        gets an empty list.
 
         Returns:
             A list of Namespace objects.
@@ -141,11 +158,12 @@ class _NamespacesExecutor(Generic[ConnectionType]):
         )
 
     def delete(self, *, name: str) -> executor.Result[None]:
-        """Delete a namespace.
+        """Delete a namespace and everything it owns.
 
-        The server marks the namespace for deletion and cleans up its classes,
-        aliases, and users asynchronously, so this call returns as soon as the
-        deletion has been accepted (HTTP 202), not when cleanup has finished.
+        The call returns once the namespace is in the `deleting` state. Its users stop authenticating
+        at once. The server then removes its collections, aliases, users and roles in the background,
+        and `get` returns None once that is done. Deleting a namespace that is already being deleted
+        is accepted.
 
         Args:
             name: The name of the namespace to delete.
@@ -166,11 +184,17 @@ class _NamespacesExecutor(Generic[ConnectionType]):
     def suspend(self, *, name: str) -> executor.Result[None]:
         """Suspend a namespace.
 
-        Its users can no longer authenticate and it accepts no new resources. Everything it
-        owns is kept. Suspending an already suspended namespace is a no-op.
+        Everything the namespace owns is kept. Its users can no longer authenticate, and data and
+        schema requests for its collections are refused, global operators included. Suspending a
+        suspended namespace is a no-op. On a multi-node cluster each node applies the change shortly
+        after the call returns.
 
         Args:
             name: The name of the namespace to suspend.
+
+        Raises:
+            weaviate.exceptions.UnexpectedStatusCodeError: The namespace does not exist, is being
+                deleted, or changed state concurrently.
         """
         self._check_version()
 
@@ -189,10 +213,15 @@ class _NamespacesExecutor(Generic[ConnectionType]):
     def resume(self, *, name: str) -> executor.Result[None]:
         """Return a suspended namespace to the active state.
 
-        Resuming an already active namespace is a no-op.
+        Resuming an active namespace is a no-op. On a multi-node cluster each node applies the change
+        shortly after the call returns.
 
         Args:
             name: The name of the namespace to resume.
+
+        Raises:
+            weaviate.exceptions.UnexpectedStatusCodeError: The namespace does not exist, is being
+                deleted, or changed state concurrently.
         """
         self._check_version()
 
