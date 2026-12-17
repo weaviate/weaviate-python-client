@@ -2,8 +2,22 @@
 
 set -eou pipefail
 
+# docker-compose-namespaces-cluster.yml sets REPLICATION_MAXIMUM_FACTOR=3, which
+# namespaced nodes refuse at boot before Weaviate 1.41.1.
+NAMESPACES_CLUSTER_MIN_VERSION="1.41.1"
+
+function namespaces_cluster_supported {
+  local lowest
+  lowest=$(printf '%s\n%s\n' "$NAMESPACES_CLUSTER_MIN_VERSION" "$WEAVIATE_VERSION" | sort -V | head -n1)
+  [ "$lowest" = "$NAMESPACES_CLUSTER_MIN_VERSION" ]
+}
+
 function ls_compose {
-  ls ci | grep 'docker-compose'
+  if namespaces_cluster_supported; then
+    ls ci | grep 'docker-compose'
+  else
+    ls ci | grep 'docker-compose' | grep -v 'docker-compose-namespaces-cluster.yml'
+  fi
 }
 
 function exec_all {
@@ -21,7 +35,11 @@ function compose_down_all {
 }
 
 function all_weaviate_ports {
-  echo "8090 8093 8087 8088 8089 8086 8094 8082 8083 8075 8092 8085 8080" # in alphabetic order of appearance in docker-compose files
+  local ports="8090 8093 8087 8088 8089 8086 8094 8082 8083 8075 8092 8085 8080" # in alphabetic order of appearance in docker-compose files
+  if namespaces_cluster_supported; then
+    ports="$ports 8096 8097 8098"
+  fi
+  echo "$ports"
 }
 
 function wait(){
