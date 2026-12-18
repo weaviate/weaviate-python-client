@@ -11,7 +11,7 @@ import uuid as uuid_lib
 import warnings as _warnings
 from pathlib import Path
 from typing import Any, Callable, Dict, Generator, List, Optional, Sequence, Tuple, Union, cast
-from urllib.parse import quote
+from urllib.parse import quote, urlparse
 
 import httpx
 import validators
@@ -500,10 +500,18 @@ def _check_positive_num(
 
 
 def is_weaviate_domain(url: str) -> bool:
-    return (
-        "weaviate.io" in url.lower()
-        or "semi.technology" in url.lower()
-        or "weaviate.cloud" in url.lower()
+    # Callers pass either a bare host or a full URL. Compare the hostname
+    # against the known domains label by label, so that lookalike hosts
+    # such as notweaviate.cloud or abc.weaviate.cloud.example.com, which
+    # merely contain a known domain as a substring, do not count.
+    if "://" in url:
+        host = urlparse(url).hostname or ""
+    else:
+        host = url.split("/")[0].split(":")[0]
+    host = host.lower().rstrip(".")
+    return any(
+        host == domain or host.endswith("." + domain)
+        for domain in ("weaviate.io", "semi.technology", "weaviate.cloud")
     )
 
 
