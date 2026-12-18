@@ -20,6 +20,7 @@ from weaviate.util import (
     image_encoder_b64,
     is_object_url,
     is_weaviate_client_too_old,
+    is_weaviate_domain,
     is_weaviate_object_url,
     parse_version_string,
 )
@@ -455,3 +456,27 @@ def test_datetime_from_weaviate_str_empty_string_warns() -> None:
 )
 def test_is_weaviate_client_too_old(current_version: str, latest_version: str, too_old: bool):
     assert is_weaviate_client_too_old(current_version, latest_version) is too_old
+
+
+@pytest.mark.parametrize(
+    "url,expected",
+    [
+        ("abc.weaviate.cloud", True),
+        ("weaviate.cloud", True),
+        ("abc.gcp.weaviate.cloud", True),
+        ("https://abc.weaviate.cloud:443/some/path", True),
+        ("ABC.Weaviate.Cloud.", True),
+        ("x.semi.technology", True),
+        ("weaviate.io", True),
+        ("notweaviate.cloud", False),
+        ("evilweaviate.io", False),
+        ("abc.weaviate.cloud.example.com", False),
+        ("semi.technology.example.com", False),
+        ("my-weaviate.io.example.com", False),
+        ("https://abc.weaviate.cloud.example.com/path", False),
+        ("localhost", False),
+        ("example.com", False),
+    ],
+)
+def test_is_weaviate_domain(url: str, expected: bool) -> None:
+    assert is_weaviate_domain(url) is expected
