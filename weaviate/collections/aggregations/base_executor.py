@@ -137,7 +137,7 @@ class _BaseExecutor(Generic[ConnectionType]):
             )
         elif aggregation.HasField("int"):
             return AggregateInteger(
-                count=aggregation.int.count,
+                count=aggregation.int.count if aggregation.int.HasField("count") else None,
                 maximum=aggregation.int.maximum if aggregation.int.HasField("maximum") else None,
                 mean=aggregation.int.mean if aggregation.int.HasField("mean") else None,
                 median=aggregation.int.median if aggregation.int.HasField("median") else None,
@@ -147,7 +147,7 @@ class _BaseExecutor(Generic[ConnectionType]):
             )
         elif aggregation.HasField("number"):
             return AggregateNumber(
-                count=aggregation.number.count,
+                count=aggregation.number.count if aggregation.number.HasField("count") else None,
                 maximum=aggregation.number.maximum
                 if aggregation.number.HasField("maximum")
                 else None,
@@ -177,7 +177,7 @@ class _BaseExecutor(Generic[ConnectionType]):
             )
         elif aggregation.HasField("date"):
             return AggregateDate(
-                count=aggregation.date.count,
+                count=aggregation.date.count if aggregation.date.HasField("count") else None,
                 maximum=aggregation.date.maximum if aggregation.date.HasField("maximum") else None,
                 median=aggregation.date.median if aggregation.date.HasField("median") else None,
                 minimum=aggregation.date.minimum if aggregation.date.HasField("minimum") else None,
