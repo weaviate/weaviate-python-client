@@ -149,10 +149,8 @@ class _FilterToGRPC:
         ):
             return None
 
-        if isinstance(values[0], str):
-            value_list = values
-        elif isinstance(values[0], uuid_lib.UUID):
-            value_list = [str(uid) for uid in values]
+        if isinstance(values[0], (str, uuid_lib.UUID)):
+            value_list = [str(val) if isinstance(val, uuid_lib.UUID) else val for val in values]
         else:
             dates = cast(List[TIME], values)
             value_list = [_datetime_to_string(date) for date in dates]

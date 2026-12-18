@@ -261,3 +261,21 @@ def test_empty_tuple_grpc_conversion() -> None:
 def test_empty_tuple_input(method: str) -> None:
     with pytest.raises(weaviate.exceptions.WeaviateInvalidInputError):
         getattr(wvc.query.Filter.by_property("test"), method)(())
+
+
+@pytest.mark.parametrize("method", ["contains_any", "contains_all", "contains_none", "equal"])
+def test_mixed_str_and_uuid_filter_values_to_grpc(method: str) -> None:
+    uid1 = uuid.UUID(int=1)
+    uid2 = uuid.UUID(int=2)
+    str_first = getattr(wvc.query.Filter.by_property("test"), method)([str(uid1), uid2])
+    uuid_first = getattr(wvc.query.Filter.by_property("test"), method)([uid1, str(uid2)])
+    tuple_str_first = getattr(wvc.query.Filter.by_property("test"), method)((str(uid1), uid2))
+
+    grpc_str_first = _FilterToGRPC.convert(str_first)
+    grpc_uuid_first = _FilterToGRPC.convert(uuid_first)
+    grpc_tuple_str_first = _FilterToGRPC.convert(tuple_str_first)
+
+    assert grpc_str_first.HasField("value_text_array")
+    assert list(grpc_str_first.value_text_array.values) == [str(uid1), str(uid2)]
+    assert grpc_str_first == grpc_uuid_first
+    assert grpc_str_first == grpc_tuple_str_first
