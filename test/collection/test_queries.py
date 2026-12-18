@@ -2,8 +2,9 @@ from typing import Awaitable
 
 import pytest
 
+from weaviate import WeaviateAsyncClient, WeaviateClient
 from weaviate.collections.query import _QueryCollectionAsync
-from weaviate.connect import ConnectionV4
+from weaviate.connect import ConnectionParams, ConnectionV4
 from weaviate.exceptions import WeaviateInvalidInputError
 
 # TODO: re-enable tests once string syntax is re-enabled in the API
@@ -86,6 +87,33 @@ from weaviate.exceptions import WeaviateInvalidInputError
 async def _test_query(query: Awaitable) -> None:
     with pytest.raises(WeaviateInvalidInputError):
         await query()
+
+
+@pytest.mark.parametrize("api", ["query", "generate"])
+def test_fetch_objects_by_ids_empty_iterator(api: str) -> None:
+    client = WeaviateClient(
+        connection_params=ConnectionParams.from_url("http://localhost:8080", 50051)
+    )
+    try:
+        collection = client.collections.use("Article")
+        result = getattr(collection, api).fetch_objects_by_ids(iter(()))
+        assert result.objects == []
+    finally:
+        client.close()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("api", ["query", "generate"])
+async def test_async_fetch_objects_by_ids_empty_iterator(api: str) -> None:
+    client = WeaviateAsyncClient(
+        connection_params=ConnectionParams.from_url("http://localhost:8080", 50051)
+    )
+    try:
+        collection = client.collections.use("Article")
+        result = await getattr(collection, api).fetch_objects_by_ids(iter(()))
+        assert result.objects == []
+    finally:
+        await client.close()
 
 
 @pytest.mark.asyncio
