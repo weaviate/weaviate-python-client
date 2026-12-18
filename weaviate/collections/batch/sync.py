@@ -164,7 +164,6 @@ class _BatchBaseSync:
             except Full:
                 if self.__bg_exception is not None or self.__shutdown_loop.is_set():
                     return False
-                return self.__put(req)
 
     def __loop(self) -> None:
         refresh_time: float = 0.01

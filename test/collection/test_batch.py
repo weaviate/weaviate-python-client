@@ -1,8 +1,14 @@
+import asyncio
+import sys
+import threading
 import uuid
+from queue import Full
 
 import pytest
 
+from weaviate.collections.batch.async_ import _BatchBaseAsync
 from weaviate.collections.batch.base import _RateLimitedBatching
+from weaviate.collections.batch.sync import _BatchBaseSync
 from weaviate.collections.batch.grpc_batch import _validate_props
 from weaviate.collections.classes.batch import (
     MAX_STORED_RESULTS,
@@ -141,3 +147,61 @@ def test_validate_props_raises_for_top_level_vector() -> None:
 def test_validate_props_raises_for_nested_vector() -> None:
     with pytest.raises(WeaviateInsertInvalidPropertyError):
         _validate_props({"vector": [0.1, 0.2]}, nested=True)
+
+
+class _FullThenAccept:
+    """Queue stand-in whose put() reports a full queue `full_times` times before accepting."""
+
+    def __init__(self, full_times: int) -> None:
+        self.remaining = full_times
+        self.accepted: list = []
+
+    def put(self, req, timeout=None) -> None:
+        if self.remaining > 0:
+            self.remaining -= 1
+            raise Full
+        self.accepted.append(req)
+
+
+def test_sync_put_survives_long_stall() -> None:
+    batch = object.__new__(_BatchBaseSync)
+    batch._BatchBaseSync__bg_exception = None
+    batch._BatchBaseSync__shutdown_loop = threading.Event()
+    reqs = _FullThenAccept(full_times=5 * sys.getrecursionlimit())
+    batch._BatchBaseSync__reqs = reqs
+
+    assert batch._BatchBaseSync__put("req") is True
+    assert reqs.accepted == ["req"]
+
+
+def test_sync_put_gives_up_on_shutdown() -> None:
+    batch = object.__new__(_BatchBaseSync)
+    batch._BatchBaseSync__bg_exception = None
+    batch._BatchBaseSync__shutdown_loop = threading.Event()
+    batch._BatchBaseSync__shutdown_loop.set()
+    batch._BatchBaseSync__reqs = _FullThenAccept(full_times=1)
+
+    assert batch._BatchBaseSync__put("req") is False
+
+
+@pytest.mark.asyncio
+async def test_async_put_survives_long_stall(monkeypatch: pytest.MonkeyPatch) -> None:
+    batch = object.__new__(_BatchBaseAsync)
+    batch._BatchBaseAsync__bg_exception = None
+    batch._BatchBaseAsync__shutdown_loop = asyncio.Event()
+    stalls = 5 * sys.getrecursionlimit()
+    calls = 0
+
+    async def fake_wait_for(coro, timeout):
+        nonlocal calls
+        coro.close()
+        calls += 1
+        if calls <= stalls:
+            raise asyncio.TimeoutError
+        return None
+
+    batch._BatchBaseAsync__reqs = asyncio.Queue(maxsize=1)
+    monkeypatch.setattr(asyncio, "wait_for", fake_wait_for)
+
+    assert await batch._BatchBaseAsync__put("req") is True
+    assert calls == stalls + 1
