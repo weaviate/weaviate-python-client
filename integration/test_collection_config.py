@@ -1,4 +1,5 @@
 import datetime
+import re
 import time
 from typing import Any, Callable, Dict, Generator, List, Optional, Union
 
@@ -40,6 +41,9 @@ from weaviate.collections.classes.config import (
     Rerankers,
     _RerankerProvider,
     Tokenization,
+    TokenizerUserDictConfig,
+    TokenizerUserDictConfigCreate,
+    TokenizerUserDictReplacement,
     _NamedVectorConfig,
     _NamedVectorConfigCreate,
     _VectorizerConfigCreate,
@@ -2699,6 +2703,208 @@ def test_text_analyzer_roundtrip_from_dict(
         assert config == new
         assert config.to_dict() == new.to_dict()
         client.collections.delete(name)
+
+
+def _ja_user_dict() -> TokenizerUserDictConfigCreate:
+    return Configure.tokenizer_user_dict(
+        tokenizer=Tokenization.KAGOME_JA,
+        replacements={"Weaviate": "We Aviate", "東京スカイツリー": "東京 スカイツリー"},
+    )
+
+
+def _kr_user_dict() -> TokenizerUserDictConfigCreate:
+    return Configure.tokenizer_user_dict(
+        tokenizer=Tokenization.KAGOME_KR,
+        replacements={"위비에이트": "위비 에이트"},
+    )
+
+
+_JA_USER_DICT = TokenizerUserDictConfig(
+    tokenizer=Tokenization.KAGOME_JA,
+    replacements=[
+        TokenizerUserDictReplacement(source="Weaviate", target="We Aviate"),
+        TokenizerUserDictReplacement(source="東京スカイツリー", target="東京 スカイツリー"),
+    ],
+)
+_KR_USER_DICT = TokenizerUserDictConfig(
+    tokenizer=Tokenization.KAGOME_KR,
+    replacements=[TokenizerUserDictReplacement(source="위비에이트", target="위비 에이트")],
+)
+
+
+def _skip_if_tokenizer_user_dict_unsupported(collection_factory: CollectionFactory) -> None:
+    dummy = collection_factory("dummy")
+    if dummy._connection._weaviate_version.is_lower_than(1, 34, 1):
+        pytest.skip("tokenizer_user_dict requires Weaviate >= 1.34.1")
+
+
+def test_collection_tokenizer_user_dict(collection_factory: CollectionFactory) -> None:
+    """User dictionaries for both Kagome tokenizers are stored and read back."""
+    _skip_if_tokenizer_user_dict_unsupported(collection_factory)
+
+    collection = collection_factory(
+        vectorizer_config=Configure.Vectorizer.none(),
+        inverted_index_config=Configure.inverted_index(
+            tokenizer_user_dict=[_ja_user_dict(), _kr_user_dict()],
+        ),
+    )
+
+    config = collection.config.get()
+    assert config.inverted_index_config.tokenizer_user_dict == [_JA_USER_DICT, _KR_USER_DICT]
+
+
+def test_collection_tokenizer_user_dict_absent(collection_factory: CollectionFactory) -> None:
+    """Without a user dictionary, the parsed value is None."""
+    collection = collection_factory(vectorizer_config=Configure.Vectorizer.none())
+    assert collection.config.get().inverted_index_config.tokenizer_user_dict is None
+
+
+def test_collection_tokenizer_user_dict_update(collection_factory: CollectionFactory) -> None:
+    """Reconfigure replaces the dictionaries; other updates keep them; an empty list clears them."""
+    _skip_if_tokenizer_user_dict_unsupported(collection_factory)
+
+    collection = collection_factory(
+        vectorizer_config=Configure.Vectorizer.none(),
+        inverted_index_config=Configure.inverted_index(tokenizer_user_dict=[_ja_user_dict()]),
+    )
+    assert collection.config.get().inverted_index_config.tokenizer_user_dict == [_JA_USER_DICT]
+
+    collection.config.update(
+        inverted_index_config=Reconfigure.inverted_index(tokenizer_user_dict=[_kr_user_dict()]),
+    )
+    assert collection.config.get().inverted_index_config.tokenizer_user_dict == [_KR_USER_DICT]
+
+    collection.config.update(
+        inverted_index_config=Reconfigure.inverted_index(bm25_b=0.7, bm25_k1=1.1),
+    )
+    config = collection.config.get()
+    assert config.inverted_index_config.bm25.b == 0.7
+    assert config.inverted_index_config.tokenizer_user_dict == [_KR_USER_DICT]
+
+    collection.config.update(
+        inverted_index_config=Reconfigure.inverted_index(tokenizer_user_dict=[]),
+    )
+    assert collection.config.get().inverted_index_config.tokenizer_user_dict is None
+
+
+@pytest.mark.parametrize(
+    "user_dicts,error",
+    [
+        pytest.param(
+            [
+                Configure.tokenizer_user_dict(Tokenization.KAGOME_JA, {"a": "a"}),
+                Configure.tokenizer_user_dict(Tokenization.KAGOME_JA, {"b": "b"}),
+            ],
+            "found duplicate tokenizer 'kagome_ja' in tokenizer user dict config",
+            id="duplicate-tokenizer",
+        ),
+        pytest.param(
+            [Configure.tokenizer_user_dict(Tokenization.WORD, {"a": "a"})],
+            "tokenizer 'word' in tokenizer user dict config is not supported",
+            id="non-kagome-tokenizer",
+        ),
+        pytest.param(
+            [Configure.tokenizer_user_dict(Tokenization.KAGOME_JA, {" ": "a"})],
+            "source cannot be empty or whitespace",
+            id="blank-source",
+        ),
+    ],
+)
+def test_collection_tokenizer_user_dict_rejected_by_server(
+    collection_factory: CollectionFactory,
+    user_dicts: List[TokenizerUserDictConfigCreate],
+    error: str,
+) -> None:
+    """The client passes invalid dictionaries through; the server validates them."""
+    _skip_if_tokenizer_user_dict_unsupported(collection_factory)
+
+    # Match the message, not just the status code: any invalid schema is a 422.
+    with pytest.raises(UnexpectedStatusCodeError, match=re.escape(error)):
+        collection_factory(
+            vectorizer_config=Configure.Vectorizer.none(),
+            inverted_index_config=Configure.inverted_index(tokenizer_user_dict=user_dicts),
+        )
+
+
+def test_inverted_index_tokenizer_user_dict_version_gate(
+    collection_factory: CollectionFactory,
+) -> None:
+    """On Weaviate < 1.34.1 the client must raise before sending the request."""
+    dummy = collection_factory("dummy")
+    if dummy._connection._weaviate_version.is_at_least(1, 34, 1):
+        pytest.skip("Version gate only applies to Weaviate < 1.34.1")
+
+    with pytest.raises(WeaviateUnsupportedFeatureError):
+        collection_factory(
+            vectorizer_config=Configure.Vectorizer.none(),
+            inverted_index_config=Configure.inverted_index(tokenizer_user_dict=[_ja_user_dict()]),
+        )
+    with pytest.raises(WeaviateUnsupportedFeatureError):
+        dummy.config.update(
+            inverted_index_config=Reconfigure.inverted_index(tokenizer_user_dict=[_ja_user_dict()]),
+        )
+
+
+def test_tokenizer_user_dict_roundtrip_from_dict(collection_factory: CollectionFactory) -> None:
+    _skip_if_tokenizer_user_dict_unsupported(collection_factory)
+
+    collection = collection_factory(
+        vectorizer_config=Configure.Vectorizer.none(),
+        inverted_index_config=Configure.inverted_index(
+            tokenizer_user_dict=[_ja_user_dict(), _kr_user_dict()],
+        ),
+    )
+
+    config = collection.config.get()
+    assert config.inverted_index_config.tokenizer_user_dict == [_JA_USER_DICT, _KR_USER_DICT]
+
+    name = f"TestUserDictRoundtrip{collection.name}"
+    config.name = name
+    with weaviate.connect_to_local() as client:
+        client.collections.delete(name)
+        client.collections.create_from_dict(config.to_dict())
+        new = client.collections.use(name).config.get()
+        assert config == new
+        assert config.to_dict() == new.to_dict()
+        client.collections.delete(name)
+
+
+def test_tokenizer_user_dict_applies_to_bm25(collection_factory: CollectionFactory) -> None:
+    """The dictionary changes how kagome_ja splits text, so BM25 matches the new tokens.
+
+    "Weaviate" is a single token by default; the dictionary splits it into "We" and "Aviate".
+    The /tokenize endpoints ignore per-collection dictionaries, so search is the signal.
+    """
+    dummy = collection_factory("dummy")
+    if dummy._connection._weaviate_version.is_lower_than(1, 38, 8):
+        # Before weaviate/weaviate@69a1ea723a (first released in 1.38.8, not backported),
+        # tokenizing kagome_ja text with a user dictionary hangs the request on the server.
+        pytest.skip("kagome_ja with a user dictionary hangs on Weaviate < 1.38.8")
+
+    def make(name: str, user_dicts: Optional[List[TokenizerUserDictConfigCreate]]) -> Collection:
+        return collection_factory(
+            name=name,
+            vectorizer_config=Configure.Vectorizer.none(),
+            inverted_index_config=Configure.inverted_index(tokenizer_user_dict=user_dicts),
+            properties=[
+                Property(name="text", data_type=DataType.TEXT, tokenization=Tokenization.KAGOME_JA)
+            ],
+        )
+
+    try:
+        plain = make("plain", None)
+    except UnexpectedStatusCodeError as e:
+        if "kagome" in str(e).lower():
+            pytest.skip("kagome_ja is not enabled on this server (ENABLE_TOKENIZER_KAGOME_JA)")
+        raise
+    with_dict = make("withdict", [_ja_user_dict()])
+
+    for collection in (plain, with_dict):
+        collection.data.insert({"text": "Weaviate"})
+
+    assert len(plain.query.bm25(query="Aviate").objects) == 0
+    assert len(with_dict.query.bm25(query="Aviate").objects) == 1
+    assert len(with_dict.query.bm25(query="Weaviate").objects) == 1
 
 
 def _vector_config_without_index(

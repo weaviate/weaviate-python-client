@@ -37,6 +37,10 @@ services:
       # default; remove this once it is promoted to a supported release. Ignored by servers that
       # do not know the flag.
       ENABLE_EXPERIMENTAL_ALTER_SCHEMA_DROP_VECTOR_INDEX_ENDPOINT: 'true'
+      # for the tokenizer user dict tests to work: kagome_ja/kagome_kr properties are rejected
+      # unless their tokenizer is enabled.
+      ENABLE_TOKENIZER_KAGOME_JA: 'true'
+      ENABLE_TOKENIZER_KAGOME_KR: 'true'
 
   contextionary:
     environment:
