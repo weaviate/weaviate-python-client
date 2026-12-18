@@ -80,7 +80,7 @@ class _Filters:
 
 class _FilterAnd(_Filters):
     def __init__(self, filters: List[_Filters]):
-        self.filters: List[_Filters] = filters
+        self.filters: List[_Filters] = filters.copy()
 
     # replace with the following once 3.11 is the minimum version
     #     Operator: weaviate_pb2.Filters.OperatorType = weaviate_pb2.Filters.OperatorAnd
@@ -91,7 +91,7 @@ class _FilterAnd(_Filters):
 
 class _FilterOr(_Filters):
     def __init__(self, filters: List[_Filters]):
-        self.filters: List[_Filters] = filters
+        self.filters: List[_Filters] = filters.copy()
 
     # replace with the following once 3.11 is the minimum version
     #     Operator: weaviate_pb2.Filters.OperatorType = weaviate_pb2.Filters.OperatorOr
