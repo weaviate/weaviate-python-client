@@ -53,12 +53,14 @@ class VectorForTarget(_message.Message):
 class Selection(_message.Message):
     __slots__ = ("mmr",)
     class MMR(_message.Message):
-        __slots__ = ("limit", "balance")
+        __slots__ = ("limit", "balance", "min_distance")
         LIMIT_FIELD_NUMBER: _ClassVar[int]
         BALANCE_FIELD_NUMBER: _ClassVar[int]
+        MIN_DISTANCE_FIELD_NUMBER: _ClassVar[int]
         limit: int
         balance: float
-        def __init__(self, limit: _Optional[int] = ..., balance: _Optional[float] = ...) -> None: ...
+        min_distance: float
+        def __init__(self, limit: _Optional[int] = ..., balance: _Optional[float] = ..., min_distance: _Optional[float] = ...) -> None: ...
     MMR_FIELD_NUMBER: _ClassVar[int]
     mmr: Selection.MMR
     def __init__(self, mmr: _Optional[_Union[Selection.MMR, _Mapping]] = ...) -> None: ...
