@@ -557,3 +557,17 @@ def test_collection_config_from_json_with_decision_rerankers(
 
     assert parsed.reranker_config.reranker is expected
     assert parsed.reranker_config.model == {"model": model}
+
+
+@pytest.mark.parametrize(
+    "parser", [_collection_config_from_json, _collection_config_simple_from_json]
+)
+def test_collection_config_from_json_with_digitalocean_reranker(parser: Any) -> None:
+    """The digitalocean reranker module parses to its `Rerankers` member and keeps the model."""
+    schema = _full_schema("TestDigitalOceanReranker")
+    schema["moduleConfig"] = {"reranker-digitalocean": {"model": "bge-reranker-v2-m3"}}
+
+    parsed = parser(schema)
+
+    assert parsed.reranker_config.reranker is Rerankers.DIGITALOCEAN
+    assert parsed.reranker_config.model == {"model": "bge-reranker-v2-m3"}
