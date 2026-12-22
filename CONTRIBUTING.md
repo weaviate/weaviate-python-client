@@ -1,12 +1,23 @@
 ### Setup
 
-The development requirements are listed in the `requirements-devel.txt` file. Install them to your virtual environment with:
+Use a Python version that satisfies `python_requires` in [setup.cfg](setup.cfg). From the repository root, create and activate a virtual environment:
+
+```shell
+python3 -m venv .venv
+source .venv/bin/activate
+```
+
+The development requirements are listed in [requirements-devel.txt](requirements-devel.txt). Install them to your virtual environment with:
 
 ```shell
 pip install -r requirements-devel.txt
 ```
 
 The newest client versions sometimes require upcoming Weaviate core features. We recommend using Docker (see https://docs.weaviate.io/deploy/installation-guides/docker-installation) to run a local instance of the [latest Weaviate core](https://hub.docker.com/r/semitechnologies/weaviate/tags) for client development.
+
+**Unit and mock tests do not require Docker or a running Weaviate instance.**
+
+Integration tests require Docker. See [Testing](#testing) for the test dependencies and commands.
 
 #### Installation
 
@@ -49,16 +60,18 @@ To set up the testing environment, install the test requirements with:
 pip install -r requirements-test.txt
 ```
 
+If pytest reports `unrecognized arguments` for options in [pytest.ini](pytest.ini), check that you installed [requirements-test.txt](requirements-test.txt) in the active environment. Even a single test needs the plugins that provide those options.
+
 There are three kinds of tests:
 - Unit tests test individual client components.
 - Integration tests use a running Weaviate instance to test the client.
-- Mock tests simulate a Weaviate instance to return specific values.
+- Mock tests simulate a Weaviate instance to return specific values. Some start local HTTP and gRPC servers on the ports defined in [mock_tests/conftest.py](mock_tests/conftest.py).
 
 For most pull requests, run the smallest relevant test target first, for example:
 
 ```shell
-pytest test/path_to_changed_test.py
-pytest mock_tests/path_to_changed_test.py
+pytest test/test_server_version.py
+pytest mock_tests/test_grpc_config.py
 ```
 
 To run the full local test groups:
@@ -68,10 +81,14 @@ pytest test
 pytest mock_tests
 ```
 
+#### Integration tests
+
+**Both the start and stop scripts stop existing services in the test Compose project and delete `weaviate-data/` in the repository root.** Check that you can discard that data before starting.
+
 To run the integration tests:
 
 1. Install Docker with a version of Compose that supports [`include`](https://docs.docker.com/reference/compose-file/include/).
-2. Start the Weaviate instances, changing `WEAVIATE_VERSION` to your Weaviate Docker image target.
+2. Start the Weaviate instances. Replace `WEAVIATE_VERSION` with a Weaviate version from the [CI workflow](.github/workflows/main.yaml), without a leading `v`.
 
 ```shell
 ./ci/start_weaviate.sh WEAVIATE_VERSION
@@ -83,16 +100,35 @@ To run the integration tests:
 pytest integration
 ```
 
+To clean up, stop the Weaviate instances using the same version, even if the tests failed.
+
+```shell
+./ci/stop_weaviate.sh WEAVIATE_VERSION
+```
+
 ### Linting
 
+#### Set up pre-commit
+
 > **Note**
-> We strongly recommend using [pre-commit](https://pre-commit.com/) to automatically run all linters locally on each commit. Install `pre-commit` on your system, and then enable it with `pre-commit install`.
+> We strongly recommend using [pre-commit](https://pre-commit.com/) to automatically run all linters locally on each commit. It is included in `requirements-devel.txt`.
+
+With the virtual environment active, install the Git hook and its dependencies, then run the checks on your feature branch. The branch protection hook fails on `main` even when run manually. Installing the hooks also sets up the Node-based `pyright` hook, which reads `.venv` from [pyrightconfig.json](pyrightconfig.json).
+
+```shell
+pre-commit install --install-hooks
+pre-commit run --all-files
+```
+
+Keep the environment active when committing. The [hooks](.pre-commit-config.yaml) use `python3` and `ruff` from your shell to regenerate type stubs and format code (you can also regenerate stubs directly with [`./tools/stubs_regen.sh`](tools/stubs_regen.sh)). Review `git diff` afterwards because the hooks can modify files you didn't stage.
+
+#### Run linters manually
 
 We use the following tools to ensure a high code quality:
 - ruff (formatter), run with `ruff format $FOLDER_WITH_CHANGES`
 - flake8 with plugins. Run with `flake8 $FOLDER_WITH_CHANGES`.
 
-Note that all plugins are listed in the `requirements-devel.txt` file and are installed in the first step.
+Note that all plugins are listed in the `requirements-devel.txt` file and are installed in the first step. CI also runs type checking with `pyright` (included in the pre-commit hooks, not `requirements-devel.txt`).
 
 Before opening a pull request, run the linters on the files you changed:
 
@@ -113,9 +149,12 @@ flake8 $FOLDER_WITH_CHANGES
 
 ### Contributor License Agreement
 
-Contributions to Weaviate python client must be accompanied by a Contributor License Agreement. You (or your employer) retain the copyright to your contribution; this simply gives us permission to use and redistribute your contributions as part of Weaviate Python client. Go to [this page](https://www.semi.technology/playbooks/misc/contributor-license-agreement.html) to read the current agreement.
+Contributions to Weaviate python client must be accompanied by a Contributor License Agreement. You (or your employer) retain the copyright to your contribution; this simply gives us permission to use and redistribute your contributions as part of Weaviate Python client. Go to [this page](https://weaviate.io/service/contributor-license-agreement) to read the current agreement.
 
 The process works as follows:
 
 - You contribute by opening a [pull request](#creating-a-pull-request).
-- If your account has no CLA, a DocuSign link will be added as a comment to the pull request.
+- If the Weaviate bot asks for your agreement, review the CLA and follow the instructions in its PR comment.
+
+- When opening a [pull request](#creating-a-pull-request), check the box in the [PR template](.github/PULL_REQUEST_TEMPLATE.md) to confirm that you have read and agree to the CLA.
+- The Weaviate bot may ask you to confirm your agreement. Follow the instructions in its PR comment, if you haven't already agreed to the CLA.
