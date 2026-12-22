@@ -1,9 +1,30 @@
 from enum import Enum
 from typing import Any
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from weaviate.warnings import _Warnings
+
+
+class _TenantInputBase(BaseModel):
+    """Base for user-constructed tenant classes.
+
+    ``activityStatus`` is the server-side spelling derived from
+    ``activity_status`` in ``model_post_init`` and must not be supplied
+    directly during initialisation. ``Field(init_var=False)`` alone does
+    not enforce this for ``BaseModel`` subclasses, as it only applies to
+    pydantic dataclasses, so reject it explicitly.
+    """
+
+    @model_validator(mode="before")
+    @classmethod
+    def _reject_activity_status(cls, data: Any) -> Any:
+        if isinstance(data, dict) and "activityStatus" in data:
+            raise ValueError(
+                "'activityStatus' cannot be set during initialisation; "
+                "use 'activity_status' instead"
+            )
+        return data
 
 
 class _TenantActivistatusServerValues(str, Enum):
@@ -49,7 +70,7 @@ class TenantActivityStatus(str, Enum):
     FROZEN = "FROZEN"
 
 
-class Tenant(BaseModel):
+class Tenant(_TenantInputBase):
     """Tenant class used to describe a tenant in Weaviate.
 
     Attributes:
@@ -138,7 +159,7 @@ class TenantUpdateActivityStatus(str, Enum):
     FROZEN = "FROZEN"
 
 
-class TenantCreate(BaseModel):
+class TenantCreate(_TenantInputBase):
     """Tenant class used to describe a tenant to create in Weaviate.
 
     Attributes:
@@ -174,7 +195,7 @@ class TenantCreate(BaseModel):
         )
 
 
-class TenantUpdate(BaseModel):
+class TenantUpdate(_TenantInputBase):
     """Tenant class used to describe a tenant to create in Weaviate.
 
     Attributes:
