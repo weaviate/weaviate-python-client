@@ -89,7 +89,12 @@ class WeaviateAsyncClient(_WeaviateClientExecutor[ConnectionAsync]):
         self.users = _UsersAsync(self._connection)
 
     async def __aenter__(self) -> "WeaviateAsyncClient":
-        await executor.aresult(self.connect())
+        try:
+            await executor.aresult(self.connect())
+        except BaseException:
+            # Failed entry does not call __aexit__, including on cancellation.
+            await executor.aresult(self.close())
+            raise
         return self
 
     async def __aexit__(self, exc_type: Any, exc_value: Any, traceback: Any) -> None:
@@ -166,7 +171,12 @@ class WeaviateClient(_WeaviateClientExecutor[ConnectionSync]):
         self.users = _Users(self._connection)
 
     def __enter__(self) -> "WeaviateClient":
-        executor.result(self.connect())
+        try:
+            executor.result(self.connect())
+        except BaseException:
+            # Failed entry does not call __exit__.
+            executor.result(self.close())
+            raise
         return self
 
     def __exit__(self, exc_type: Any, exc_value: Any, traceback: Any) -> None:
