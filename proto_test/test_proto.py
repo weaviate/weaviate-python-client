@@ -43,6 +43,15 @@ def test_proto_import():
 
 
 @_skip_if_incompatible
+def test_batch_delete_reply_has_optional_limit():
+    """The selected stub set must carry BatchDeleteReply.limit, which delete_many reads."""
+    from weaviate.proto.v1 import batch_delete_pb2
+
+    assert not batch_delete_pb2.BatchDeleteReply().HasField("limit")
+    assert batch_delete_pb2.BatchDeleteReply(limit=0).HasField("limit")
+
+
+@_skip_if_incompatible
 def test_grpcio_metadata_fallback_under_emscripten(monkeypatch):
     """Under Emscripten a missing grpcio falls back to _GRPCIO_FALLBACK_VERSION.
 
