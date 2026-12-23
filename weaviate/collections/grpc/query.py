@@ -4,6 +4,7 @@ from typing import (
     Dict,
     List,
     Literal,
+    Mapping,
     Optional,
     Sequence,
     Set,
@@ -16,6 +17,7 @@ from typing import (
 from typing_extensions import TypeAlias
 
 from weaviate.collections.classes.config import ConsistencyLevel
+from weaviate.collections.classes.config_vector_index import VectorFilterStrategy
 from weaviate.collections.classes.filters import FilterReturn
 from weaviate.collections.classes.grpc import (
     MMR,
@@ -31,6 +33,7 @@ from weaviate.collections.classes.grpc import (
     QueryNested,
     Rerank,
     TargetVectorJoinType,
+    VectorIndexParamsType,
     _Boost,
     _BoostCurve,
     _BoostModifier,
@@ -38,6 +41,7 @@ from weaviate.collections.classes.grpc import (
     _QueryReference,
     _QueryReferenceMultiTarget,
     _Sorting,
+    _VectorIndexParams,
 )
 from weaviate.collections.classes.internal import (
     _Generative,
@@ -45,6 +49,7 @@ from weaviate.collections.classes.internal import (
 )
 from weaviate.collections.filters import _FilterToGRPC
 from weaviate.collections.grpc.shared import _BaseGRPC
+from weaviate.exceptions import WeaviateInvalidInputError, WeaviateUnsupportedFeatureError
 from weaviate.proto.v1 import base_search_pb2, search_get_pb2
 from weaviate.types import NUMBER, UUID
 from weaviate.util import _ServerVersion
@@ -66,6 +71,11 @@ _PyValue: TypeAlias = Union[
 ]
 
 
+# Servers below this version drop the unknown proto field and search with the collection ef,
+# so the option would be a silent no-op there.
+_VECTOR_INDEX_PARAMS_MIN_VERSION = (1, 42, 0)
+
+
 @dataclass
 class _Move:
     force: float
@@ -84,15 +94,11 @@ class _QueryGRPC(_BaseGRPC):
         tenant: Optional[str],
         consistency_level: Optional[ConsistencyLevel],
         validate_arguments: bool,
-        uses_125_api: bool,
-        uses_127_api: bool,
     ):
         super().__init__(weaviate_version, consistency_level, validate_arguments)
         self._name: str = name
         self._tenant = tenant
         self._validate_arguments = validate_arguments
-        self.__uses_125_api = uses_125_api
-        self.__uses_127_api = uses_127_api
 
     def __parse_near_options(
         self,
@@ -174,6 +180,7 @@ class _QueryGRPC(_BaseGRPC):
         boost: Optional[_Boost] = None,
         diversity_selection: Optional[MMR] = None,
         target_vector: Optional[TargetVectorJoinType] = None,
+        vector_index_params: Optional[VectorIndexParamsType] = None,
     ) -> search_get_pb2.SearchRequest:
         return self.__create_request(
             limit=limit,
@@ -187,6 +194,7 @@ class _QueryGRPC(_BaseGRPC):
             rerank=rerank,
             boost=boost,
             autocut=autocut,
+            vector_index_params=vector_index_params,
             hybrid_search=self._parse_hybrid(
                 query,
                 alpha,
@@ -268,6 +276,7 @@ class _QueryGRPC(_BaseGRPC):
         return_properties: Union[PROPERTIES, bool, None] = None,
         return_references: Optional[REFERENCES] = None,
         diversity_selection: Optional[MMR] = None,
+        vector_index_params: Optional[VectorIndexParamsType] = None,
     ) -> search_get_pb2.SearchRequest:
         return self.__create_request(
             limit=limit,
@@ -280,6 +289,7 @@ class _QueryGRPC(_BaseGRPC):
             rerank=rerank,
             boost=boost,
             autocut=autocut,
+            vector_index_params=vector_index_params,
             group_by=group_by,
             near_vector=self._parse_near_vector(
                 near_vector,
@@ -309,6 +319,7 @@ class _QueryGRPC(_BaseGRPC):
         return_properties: Union[PROPERTIES, bool, None] = None,
         return_references: Optional[REFERENCES] = None,
         diversity_selection: Optional[MMR] = None,
+        vector_index_params: Optional[VectorIndexParamsType] = None,
     ) -> search_get_pb2.SearchRequest:
         return self.__create_request(
             limit=limit,
@@ -321,6 +332,7 @@ class _QueryGRPC(_BaseGRPC):
             rerank=rerank,
             boost=boost,
             autocut=autocut,
+            vector_index_params=vector_index_params,
             group_by=group_by,
             near_object=self._parse_near_object(
                 near_object,
@@ -352,6 +364,7 @@ class _QueryGRPC(_BaseGRPC):
         return_properties: Union[PROPERTIES, bool, None] = None,
         return_references: Optional[REFERENCES] = None,
         diversity_selection: Optional[MMR] = None,
+        vector_index_params: Optional[VectorIndexParamsType] = None,
     ) -> search_get_pb2.SearchRequest:
         return self.__create_request(
             limit=limit,
@@ -364,6 +377,7 @@ class _QueryGRPC(_BaseGRPC):
             rerank=rerank,
             boost=boost,
             autocut=autocut,
+            vector_index_params=vector_index_params,
             group_by=group_by,
             near_text=self._parse_near_text(
                 near_text,
@@ -396,6 +410,7 @@ class _QueryGRPC(_BaseGRPC):
         return_properties: Union[PROPERTIES, bool, None] = None,
         return_references: Optional[REFERENCES] = None,
         diversity_selection: Optional[MMR] = None,
+        vector_index_params: Optional[VectorIndexParamsType] = None,
     ) -> search_get_pb2.SearchRequest:
         return self.__create_request(
             limit=limit,
@@ -408,6 +423,7 @@ class _QueryGRPC(_BaseGRPC):
             rerank=rerank,
             boost=boost,
             autocut=autocut,
+            vector_index_params=vector_index_params,
             group_by=group_by,
             **self._parse_media(
                 media,
@@ -433,6 +449,7 @@ class _QueryGRPC(_BaseGRPC):
         boost: Optional[_Boost] = None,
         autocut: Optional[int] = None,
         group_by: Optional[_GroupBy] = None,
+        vector_index_params: Optional[VectorIndexParamsType] = None,
         near_vector: Optional[base_search_pb2.NearVector] = None,
         sort_by: Optional[Sequence[search_get_pb2.SortBy]] = None,
         hybrid_search: Optional[base_search_pb2.Hybrid] = None,
@@ -458,6 +475,11 @@ class _QueryGRPC(_BaseGRPC):
                     _ValidateArgument([Rerank, None], "rerank", rerank),
                     _ValidateArgument([int, None], "autocut", autocut),
                     _ValidateArgument([_GroupBy, None], "group_by", group_by),
+                    _ValidateArgument(
+                        [_VectorIndexParams, Mapping, None],
+                        "vector_index_params",
+                        vector_index_params,
+                    ),
                     _ValidateArgument(
                         [str, bool, QueryNested, Sequence, None],
                         "return_properties",
@@ -499,10 +521,14 @@ class _QueryGRPC(_BaseGRPC):
 
         return_properties_parsed = self.__parse_return_properties(return_properties)
 
+        vector_index_params_grpc, vector_index_params_for_targets = (
+            self.__vector_index_params_to_grpc(vector_index_params)
+        )
+
         return search_get_pb2.SearchRequest(
             uses_123_api=True,
-            uses_125_api=self.__uses_125_api,
-            uses_127_api=self.__uses_127_api,
+            uses_125_api=True,
+            uses_127_api=True,
             collection=self._name,
             limit=limit,
             offset=offset,
@@ -515,9 +541,7 @@ class _QueryGRPC(_BaseGRPC):
             consistency_level=self._consistency_level,
             tenant=self._tenant,
             filters=_FilterToGRPC.convert(filters),
-            generative=(
-                generative.to_grpc(self._weaviate_version) if generative is not None else None
-            ),
+            generative=(generative.to_grpc() if generative is not None else None),
             group_by=group_by.to_grpc() if group_by is not None else None,
             rerank=(
                 search_get_pb2.Rerank(property=rerank.prop, query=rerank.query)
@@ -525,6 +549,8 @@ class _QueryGRPC(_BaseGRPC):
                 else None
             ),
             boost=self.__boost_to_grpc(boost),
+            vector_index_params=vector_index_params_grpc,
+            vector_index_params_for_targets=vector_index_params_for_targets,
             near_vector=near_vector,
             sort_by=sort_by,
             hybrid_search=hybrid_search,
@@ -566,6 +592,73 @@ class _QueryGRPC(_BaseGRPC):
         _BoostModifier.LOG1P: _Boost_pb2.PROPERTY_VALUE_MODIFIER_LOG1P,
         _BoostModifier.SQRT: _Boost_pb2.PROPERTY_VALUE_MODIFIER_SQRT,
     }
+
+    _FILTER_STRATEGY_TO_GRPC = {
+        VectorFilterStrategy.SWEEPING: search_get_pb2.FILTER_STRATEGY_SWEEPING,
+        VectorFilterStrategy.ACORN: search_get_pb2.FILTER_STRATEGY_ACORN,
+        VectorFilterStrategy.PATHSEER: search_get_pb2.FILTER_STRATEGY_PATHSEER,
+    }
+
+    def __vector_index_params_to_grpc(
+        self, params: Optional[VectorIndexParamsType]
+    ) -> Tuple[
+        Optional[search_get_pb2.VectorIndexParams],
+        Optional[List[search_get_pb2.VectorIndexParamsForTarget]],
+    ]:
+        """Map the public option onto the two wire fields.
+
+        A single params object goes into the request-wide field; a mapping keyed by target
+        vector name becomes one per-target entry each and leaves the request-wide field unset. An
+        empty mapping tunes nothing and is treated exactly like ``None``. Types are checked here too
+        because ``validate_arguments=False`` skips the argument validation.
+        """
+        if params is None:
+            return None, None
+        if not isinstance(params, (_VectorIndexParams, Mapping)):
+            raise WeaviateInvalidInputError(
+                "Argument 'vector_index_params' must be built with VectorIndexParams.hnsw() or "
+                "VectorIndexParams.hfresh(), or be a mapping of target vector names (str) to such "
+                f"params, but got {type(params)}"
+            )
+        if isinstance(params, Mapping):
+            for target, target_params in params.items():
+                if not isinstance(target, str) or not isinstance(target_params, _VectorIndexParams):
+                    raise WeaviateInvalidInputError(
+                        "Argument 'vector_index_params' must map target vector names (str) to params "
+                        "built with VectorIndexParams.hnsw() or VectorIndexParams.hfresh(), "
+                        f"but got {type(target)} -> {type(target_params)}"
+                    )
+            if len(params) == 0:
+                return None, None
+        if self._weaviate_version.is_lower_than(*_VECTOR_INDEX_PARAMS_MIN_VERSION):
+            raise WeaviateUnsupportedFeatureError(
+                "vector_index_params",
+                str(self._weaviate_version),
+                ".".join(str(v) for v in _VECTOR_INDEX_PARAMS_MIN_VERSION),
+            )
+        if isinstance(params, _VectorIndexParams):
+            return self.__single_vector_index_params_to_grpc(params), None
+        return None, [
+            search_get_pb2.VectorIndexParamsForTarget(
+                target=target,
+                params=self.__single_vector_index_params_to_grpc(target_params),
+            )
+            for target, target_params in params.items()
+        ]
+
+    def __single_vector_index_params_to_grpc(
+        self, params: _VectorIndexParams
+    ) -> search_get_pb2.VectorIndexParams:
+        # None leaves the proto field unset, which the server reads as the collection default.
+        return search_get_pb2.VectorIndexParams(
+            ef=params.ef,
+            search_probe=params.search_probe,
+            filter_strategy=(
+                self._FILTER_STRATEGY_TO_GRPC[params.filter_strategy]
+                if params.filter_strategy is not None
+                else None
+            ),
+        )
 
     def __boost_to_grpc(self, boost: Optional[_Boost]) -> Optional[search_get_pb2.Boost]:
         if boost is None:

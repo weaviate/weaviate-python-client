@@ -76,7 +76,10 @@ class PermissionNodes(TypedDict):
 
 
 class PermissionBackup(TypedDict):
-    collection: str
+    # At most one of these is set: a backup permission targets collections, roles or users.
+    collection: NotRequired[str]
+    role: NotRequired[str]
+    user: NotRequired[str]
 
 
 class PermissionReplicate(TypedDict):
@@ -143,6 +146,7 @@ class WeaviateDBUserRoleNames(TypedDict):
     createdAt: NotRequired[str]
     lastUsedAt: NotRequired[str]
     apiKeyFirstLetters: NotRequired[str]
+    expiresAt: NotRequired[Optional[str]]
 
 
 class _Action:
@@ -404,15 +408,27 @@ class _GroupsPermission(_Permission[GroupAction]):
 
 
 class _BackupsPermission(_Permission[BackupsAction]):
-    collection: str
+    collection: str = ""
+    role: Optional[str] = None
+    user: Optional[str] = None
+    # True when the caller of `Permissions.backup` passed neither `role` nor `user`.
+    # TODO: remove in v4.29.0 together with Dep033
+    _principals_omitted: bool = False
 
     def _to_weaviate(self) -> List[WeaviatePermission]:
+        # Only the targeted field is sent: the server rejects a permission that sets more than
+        # one of collection, role and user, and servers predating role/user ignore unknown keys.
+        backups: PermissionBackup = {}
+        if self.role is not None:
+            backups["role"] = self.role
+        elif self.user is not None:
+            backups["user"] = self.user
+        else:
+            backups["collection"] = _capitalize_first_letter(self.collection)
         return [
             {
                 "action": action,
-                "backups": {
-                    "collection": _capitalize_first_letter(self.collection),
-                },
+                "backups": backups,
             }
             for action in self.actions
         ]
@@ -630,7 +646,9 @@ class Role(RoleBase):
                 if backups is not None:
                     backups_permissions.append(
                         BackupsPermissionOutput(
-                            collection=backups["collection"],
+                            collection=c if (c := backups.get("collection", None)) else "",
+                            role=backups.get("role", None),
+                            user=backups.get("user", None),
                             actions={BackupsAction(permission["action"])},
                         )
                     )
@@ -1041,20 +1059,59 @@ class Permissions:
 
     @staticmethod
     def backup(
-        *, collection: Union[str, Sequence[str]], read: bool = False, manage: bool = False
+        *,
+        collection: Union[str, Sequence[str], None] = None,
+        role: Union[str, Sequence[str], None] = None,
+        user: Union[str, Sequence[str], None] = None,
+        read: bool = False,
+        manage: bool = False,
     ) -> PermissionsCreateType:
-        permissions: List[_Permission] = []
-        if isinstance(collection, str):
-            collection = [collection]
-        for c in collection:
-            permission = _BackupsPermission(collection=c, actions=set())
+        """Create permissions on backups of collections, roles and users.
 
+        Passing `collection` while omitting both `role` and `user` is deprecated. Weaviate then also
+        covers every role and every user, which stops in v4.29.0 of the client.
+
+        Args:
+            collection: The collections whose backups are covered.
+            role: The roles whose backups are covered. Pass `"*"` for every role or `[]` for none.
+            user: The users whose backups are covered. Pass `"*"` for every user or `[]` for none.
+            read: Whether to allow reading backups.
+            manage: Whether to allow managing backups.
+
+        Returns:
+            One permission per collection, role and user.
+        """
+        permissions: List[_Permission] = []
+        principals_omitted = role is None and user is None
+
+        def _add_backup_permission(
+            collection: Optional[str], role: Optional[str], user: Optional[str]
+        ) -> None:
+            permission = _BackupsPermission(
+                collection=collection or "", role=role, user=user, actions=set()
+            )
+            permission._principals_omitted = principals_omitted
             if read:
                 permission.actions.add(BackupsAction.READ)
             if manage:
                 permission.actions.add(BackupsAction.MANAGE)
             if len(permission.actions) > 0:
                 permissions.append(permission)
+
+        if isinstance(collection, str):
+            collection = [collection]
+        if isinstance(role, str):
+            role = [role]
+        if isinstance(user, str):
+            user = [user]
+
+        for c in collection or []:
+            _add_backup_permission(collection=c, role=None, user=None)
+        for r in role or []:
+            _add_backup_permission(collection=None, role=r, user=None)
+        for u in user or []:
+            _add_backup_permission(collection=None, role=None, user=u)
+
         return permissions
 
     @staticmethod

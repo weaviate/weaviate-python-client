@@ -80,15 +80,6 @@ class _Warnings:
         )
 
     @staticmethod
-    def weaviate_too_old_vs_latest(server_version: str) -> None:
-        warnings.warn(
-            message=f"""Dep004: You are connected to Weaviate {server_version}.
-            Consider upgrading to the latest version. See https://www.weaviate.io/developers/weaviate for details.""",
-            category=DeprecationWarning,
-            stacklevel=1,
-        )
-
-    @staticmethod
     def weaviate_client_too_old_vs_latest(client_version: str, latest_version: str) -> None:
         warnings.warn(
             message=f"""Dep005: You are using weaviate-client version {client_version}. The latest version is {latest_version}.
@@ -295,6 +286,16 @@ class _Warnings:
         warnings.warn(
             message=f"""Dep032: `skip_vectorization` on property "{property_name}" has no effect when the collection is
             created with `vector_config`. Use `source_properties` on the vector to choose which properties are vectorized.""",
+            category=DeprecationWarning,
+            stacklevel=1,
+        )
+
+    @staticmethod
+    def backup_permission_without_principals() -> None:
+        warnings.warn(
+            message="""Dep033: You are using `Permissions.backup()` with `collection` but without `user` and `role`, which is deprecated.
+            Weaviate currently applies such a permission to every user and every role as well. From v4.29.0 of the client it will apply to the collections only.
+            To keep the current behaviour, pass `user="*", role="*"`. To apply it to the collections only, pass `user=[], role=[]`.""",
             category=DeprecationWarning,
             stacklevel=1,
         )

@@ -109,6 +109,7 @@ AsyncSession = Union[AsyncClient, AsyncOAuth2Client]
 HttpClient = Union[AsyncClient, AsyncOAuth2Client, Client, OAuth2Client]
 
 PERMISSION_DENIED = "PERMISSION_DENIED"
+ACCEPT_BACKUP_PRINCIPALS_HEADER = "X-Weaviate-Accept-Backup-Principals"
 
 
 def _search_error(request: search_get_pb2.SearchRequest, message: str) -> WeaviateQueryError:
@@ -182,6 +183,9 @@ class _ConnectionBase:
         self._headers = {
             "content-type": "application/json",
             "X-Weaviate-Client": client_header,
+            # Roles requests read and write backup permissions on users and roles exactly as sent.
+            # TODO(daniel/tommy): remove once v1.45 is the minimum supported version
+            ACCEPT_BACKUP_PRINCIPALS_HEADER: "true",
         }
         self.__add_weaviate_embedding_service_header(connection_params.http.host)
         if additional_headers is not None:
@@ -722,6 +726,7 @@ class _ConnectionBase:
         weaviate_object: Optional[JSONPayload] = None,
         params: Optional[Dict[str, Any]] = None,
         check_is_connected: bool = True,
+        headers: Optional[Dict[str, str]] = None,
     ) -> executor.Result[Response]:
         if check_is_connected and not self.is_connected():
             raise WeaviateClosedClientError()
@@ -733,7 +738,7 @@ class _ConnectionBase:
             url,
             json=weaviate_object,
             params=params,
-            headers=self.__get_latest_headers(),
+            headers={**self.__get_latest_headers(), **(headers or {})},
             timeout=self.__get_timeout(method, is_gql_query),
         )
 
@@ -860,6 +865,7 @@ class _ConnectionBase:
         error_msg: str = "",
         status_codes: Optional[_ExpectedStatusCodes] = None,
         is_gql_query: bool = False,
+        headers: Optional[Dict[str, str]] = None,
     ) -> executor.Result[Response]:
         return self._send(
             "POST",
@@ -869,6 +875,7 @@ class _ConnectionBase:
             error_msg=error_msg,
             status_codes=status_codes,
             is_gql_query=is_gql_query,
+            headers=headers,
         )
 
     def put(
@@ -988,10 +995,10 @@ class ConnectionSync(_ConnectionBase):
                 raise WeaviateStartUpError(f"{e.message} {hint}") from e
 
         # do it after all other init checks so as not to break all the tests
-        if self._weaviate_version.is_lower_than(1, 27, patch=0):
+        if self._weaviate_version.is_lower_than(1, 32, 0):
             self._connected = False
             raise WeaviateStartUpError(
-                f"Weaviate version {self._weaviate_version} is not supported. Please use Weaviate version 1.27.0 or higher."
+                f"Weaviate version {self._weaviate_version} is not supported. Please use Weaviate version 1.32.0 or higher."
             )
 
         if not self._skip_init_checks:
@@ -1195,10 +1202,10 @@ class ConnectionAsync(_ConnectionBase):
                 raise WeaviateStartUpError(f"{e.message} {hint}") from e
 
         # do it after all other init checks so as not to break all the tests
-        if self._weaviate_version.is_lower_than(1, 27, 0):
+        if self._weaviate_version.is_lower_than(1, 32, 0):
             self._connected = False
             raise WeaviateStartUpError(
-                f"Weaviate version {self._weaviate_version} is not supported. Please use Weaviate version 1.27.0 or higher."
+                f"Weaviate version {self._weaviate_version} is not supported. Please use Weaviate version 1.32.0 or higher."
             )
 
         if not self._skip_init_checks:
