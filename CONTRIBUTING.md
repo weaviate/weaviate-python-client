@@ -52,6 +52,19 @@ The client is organized around the v4 collections API. Commonly changed areas in
 - `mock_tests/` for tests that simulate Weaviate responses.
 - `integration/` for tests that require a local Weaviate instance.
 
+### Compatibility
+
+Before changing client behavior, check what existing callers observe. For example, when deprecating an argument, compare the request sent to Weaviate for the same input before and after the change. A previously ignored argument can change server state if the client starts honoring it.
+
+- For changes to server interactions, check the [OpenAPI specification](https://github.com/weaviate/weaviate/blob/main/openapi-specs/schema.json) or [gRPC definitions](https://github.com/weaviate/weaviate/tree/main/grpc/proto) for the [server versions the client supports](https://docs.weaviate.io/weaviate/client-libraries/python#releases). Check the server implementation or tests if the expected behavior is unclear.
+- For new or changed public APIs, compare the equivalent operation in other Weaviate clients, such as [TypeScript](https://github.com/weaviate/typescript-client), [Go](https://github.com/weaviate/weaviate-go-client), [Java](https://github.com/weaviate/java-client) or [C#](https://github.com/weaviate/csharp-client). Aim for consistent behavior while following Python conventions for names and signatures.
+
+### Documentation
+
+- Use Google-style docstrings and single backticks for inline code references.
+- Describe what callers can rely on. Explain parameters, return values and exceptions when the signature alone doesn't convey their meaning.
+- Use implementation comments to explain non-obvious decisions or constraints, not to restate the code.
+
 ### Testing
 
 To set up the testing environment, install the test requirements with:

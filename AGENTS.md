@@ -6,6 +6,12 @@ Read [CONTRIBUTING.md](CONTRIBUTING.md) and check for related issues and PRs bef
 
 For a new public API or unclear expected behavior, open an issue for discussion before implementing a change. For bugs, include a minimal reproduction, expected and actual results, and the Python, client and server versions.
 
+## Making changes
+
+- Preserve behavior outside the requested change, even if it looks unintentional. Flag unrelated bugs and refactoring opportunities separately.
+- For public API or server-facing changes, check [compatibility with Weaviate and other SDKs](CONTRIBUTING.md#compatibility). If you find a discrepancy that affects the change, discuss it with maintainers before deciding which behavior to adopt.
+- Follow the patterns in nearby code and the [documentation conventions](CONTRIBUTING.md#documentation). Avoid introducing abstractions or dependencies the change doesn't need.
+
 When changing an executor signature, check both the sync and async APIs. Check [tools/stubs.py](tools/stubs.py) to see which stubs it generates. Regenerate those with [`./tools/stubs_regen.sh`](tools/stubs_regen.sh) (with the virtual environment active) or the [pre-commit hooks](CONTRIBUTING.md#set-up-pre-commit) rather than editing them by hand. Review the diff for unrelated changes.
 
 ## Verify locally
@@ -13,6 +19,7 @@ When changing an executor signature, check both the sync and async APIs. Check [
 Read [Setup](CONTRIBUTING.md#setup), [Testing](CONTRIBUTING.md#testing) and [Linting](CONTRIBUTING.md#linting) in the contributor guide before making changes.
 
 - **Run the test suite locally before creating a PR.** Unit and mock tests do not require Docker or a running Weaviate instance.
+- Check existing coverage first. Each new test should protect a distinct behavior or catch a specific regression.
 - Prefer edge-to-edge tests that exercise behavior through the public interface. Assert observable outcomes rather than implementation details, so tests remain valid if the implementation changes.
 - For a bug fix, confirm that the regression test fails for the expected reason before the fix and passes afterwards.
 - For changes that depend on server behavior, follow the [integration test instructions](CONTRIBUTING.md#integration-tests). Ask before running scripts that stop existing services or delete data.
