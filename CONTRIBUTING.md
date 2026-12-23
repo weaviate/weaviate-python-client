@@ -77,10 +77,13 @@ pip install -r requirements-test.txt
 
 If pytest reports `unrecognized arguments` for options in [pytest.ini](pytest.ini), check that you installed [requirements-test.txt](requirements-test.txt) in the active environment. Even a single test needs the plugins that provide those options.
 
-There are three kinds of tests:
-- Unit tests test individual client components.
-- Integration tests use a running Weaviate instance to test the client.
-- Mock tests simulate a Weaviate instance to return specific values. Some start local HTTP and gRPC servers on the ports defined in [mock_tests/conftest.py](mock_tests/conftest.py).
+Prefer the simplest test that exercises the behavior users rely on.
+
+- Use unit tests for client behavior you can verify without a server.
+- When a scenario is straightforward to reproduce with a local Weaviate instance, prefer an integration test over constructing mock server responses.
+- Use mocks when you need to inspect outgoing requests, control server responses or reproduce conditions that are difficult to create reliably.
+
+Some mock tests start local HTTP and gRPC servers on the ports defined in [mock_tests/conftest.py](mock_tests/conftest.py).
 
 For most pull requests, run the smallest relevant test target first, for example:
 
