@@ -1,6 +1,16 @@
 Changelog
 =========
 
+Unreleased
+----------
+
+- ``collection.config.add_vector()`` no longer accepts ``Configure.NamedVectors`` configurations.
+  Pass a configuration or list of configurations from ``Configure.Vectors`` or
+  ``Configure.MultiVectors`` with the same vector names. For example, replace
+  ``Configure.NamedVectors.none("body")`` with ``Configure.Vectors.self_provided(name="body")``.
+  When migrating custom modules or ColBERT, compare the module options and multivector index
+  settings so the replacement does not change the collection configuration.
+
 Version 4.25.1
 --------------
 This patch version includes:
