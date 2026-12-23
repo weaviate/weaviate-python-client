@@ -1,8 +1,6 @@
 from concurrent.futures import ThreadPoolExecutor
 from typing import TYPE_CHECKING, Optional, Type, Union
 
-from typing_extensions import deprecated as typing_deprecated
-
 from weaviate.collections.batch.async_ import _BatchBaseAsync
 from weaviate.collections.batch.base import (
     _BatchBase,
@@ -29,7 +27,6 @@ from weaviate.collections.classes.types import WeaviateProperties
 from weaviate.connect.v4 import ConnectionAsync, ConnectionSync
 from weaviate.exceptions import UnexpectedStatusCodeError, WeaviateUnsupportedFeatureError
 from weaviate.types import UUID, VECTORS
-from weaviate.util import docstring_deprecated
 
 if TYPE_CHECKING:
     from weaviate.collections.collections.sync import _Collections
@@ -260,19 +257,6 @@ class _BatchClientWrapper(_BatchWrapper):
         self._consistency_level = consistency_level
         return self.__create_batch_and_reset(_BatchClient)
 
-    @docstring_deprecated(
-        details="Use the 'stream' method instead. This method will be removed in 4.21.0",
-        deprecated_in="4.20.0",
-    )
-    @typing_deprecated("Use the 'stream' method instead. This method will be removed in 4.21.0")
-    def experimental(
-        self,
-        *,
-        concurrency: Optional[int] = None,
-        consistency_level: Optional[ConsistencyLevel] = None,
-    ) -> ClientBatchingContextManager:
-        return self.stream(concurrency=concurrency, consistency_level=consistency_level)
-
     def stream(
         self,
         *,
@@ -318,19 +302,6 @@ class _BatchClientWrapperAsync(_BatchWrapperAsync):
                 results=self._batch_data,
             )
         )
-
-    @docstring_deprecated(
-        details="Use the 'stream' method instead. This method will be removed in 4.21.0",
-        deprecated_in="4.20.0",
-    )
-    @typing_deprecated("Use the 'stream' method instead. This method will be removed in 4.21.0")
-    def experimental(
-        self,
-        *,
-        concurrency: Optional[int] = None,
-        consistency_level: Optional[ConsistencyLevel] = None,
-    ) -> ClientBatchingContextManagerAsync:
-        return self.stream(concurrency=concurrency, consistency_level=consistency_level)
 
     def stream(
         self,
