@@ -349,13 +349,14 @@ class DeleteManyReturn(Generic[T]):
 
     Attributes:
         failed: The number of objects that failed to be deleted.
-        matches: The number of matched objects reported by the server.
+        matches: The number of objects that matched the filter. If `limit` is positive, the server
+            stops counting at `limit + 1`, so `matches` can be lower than the full count.
         objects: The individual deletion results when `verbose=True`, otherwise `None`.
-        successful: The number of objects that were successfully deleted.
-        limit: The server's per-call deletion cap (`QUERY_MAXIMUM_RESULTS`), or `None` if the
-            connected server does not report it (Weaviate < 1.39.7). When `limit` is not `None`
-            and `matches > limit`, the call was capped and matching objects remain; when
-            `matches <= limit`, all matching objects were processed.
+        successful: The number of objects that were successfully deleted, or that would be
+            deleted if `dry_run=True`.
+        limit: The maximum number of objects the server deletes per call
+            (`QUERY_MAXIMUM_RESULTS`), or `None` if the server does not report it
+            (Weaviate < 1.39.7). If `matches > limit`, more objects match than one call deletes.
     """
 
     failed: int

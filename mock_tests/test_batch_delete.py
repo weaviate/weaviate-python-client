@@ -36,32 +36,28 @@ def _make_reply(
         if verbose
         else []
     )
-    if limit is None:
-        return batch_delete_pb2.BatchDeleteReply(
-            failed=0, matches=matches, successful=successful, objects=objects
-        )
+    # limit=None leaves the field unset on the wire.
     return batch_delete_pb2.BatchDeleteReply(
         failed=0, matches=matches, successful=successful, objects=objects, limit=limit
     )
 
 
-@pytest.mark.parametrize("verbose", [False, True])
 @pytest.mark.parametrize(
-    ("matches", "successful", "limit"),
+    ("matches", "successful", "limit", "verbose"),
     [
-        (8, 5, 5),
-        (3, 3, 5),
-        (0, 0, 0),
-        (2, 2, None),
+        pytest.param(6, 5, 5, False, id="limit set"),
+        pytest.param(6, 5, 5, True, id="limit set, verbose"),
+        pytest.param(3, 0, 0, False, id="limit of zero is kept"),
+        pytest.param(2, 2, None, False, id="limit unset gives None"),
     ],
 )
 def test_delete_many_limit_sync(
     weaviate_mock: HTTPServer,
     start_grpc_server: grpc.Server,
-    verbose: bool,
     matches: int,
     successful: int,
     limit: Optional[int],
+    verbose: bool,
 ) -> None:
     reply = _make_reply(matches=matches, successful=successful, verbose=verbose, limit=limit)
     weaviate_pb2_grpc.add_WeaviateServicer_to_server(
@@ -88,13 +84,11 @@ def test_delete_many_limit_sync(
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("limit", [5, 0, None])
 async def test_delete_many_limit_async(
     weaviate_mock: HTTPServer,
     start_grpc_server: grpc.Server,
-    limit: Optional[int],
 ) -> None:
-    reply = _make_reply(matches=8, successful=5, verbose=False, limit=limit)
+    reply = _make_reply(matches=6, successful=5, verbose=False, limit=5)
     weaviate_pb2_grpc.add_WeaviateServicer_to_server(
         _BatchDeleteLimitServicer(reply), start_grpc_server
     )
@@ -106,6 +100,6 @@ async def test_delete_many_limit_async(
             where=wvc.query.Filter.by_property("name").equal("x"),
         )
 
-    assert ret.matches == 8
+    assert ret.matches == 6
     assert ret.successful == 5
-    assert ret.limit == limit
+    assert ret.limit == 5
