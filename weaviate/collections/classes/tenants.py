@@ -33,15 +33,11 @@ class _TenantActivistatusServerValues(str, Enum):
 
 
 class _TenantInputBase(BaseModel):
-    """Base for user-constructed tenant classes.
+    """Base for tenant models that keeps `activityStatus` out of `__init__`.
 
-    ``activityStatus`` is the server-side spelling derived from
-    ``activity_status`` in ``model_post_init``. It is exposed as a computed
-    field backed by a private attribute so that it does not appear in the
-    constructor signature, while attribute access and serialisation via
-    ``model_dump()`` are preserved. Supplying it during initialisation is
-    still accepted for backwards compatibility, but emits a
-    ``DeprecationWarning``.
+    Subclasses populate `_activity_status_server` in `model_post_init`;
+    exposing it as a computed field preserves `model_dump()` serialization
+    and attribute access without adding `activityStatus` to the constructor.
     """
 
     _activity_status_server: _TenantActivistatusServerValues = PrivateAttr(
@@ -51,7 +47,7 @@ class _TenantInputBase(BaseModel):
     @computed_field  # type: ignore[prop-decorator]
     @property
     def activityStatus(self) -> _TenantActivistatusServerValues:
-        """Server-side activity status derived from ``activity_status``."""
+        """Server-side activity status derived from `activity_status`."""
         return self._activity_status_server
 
     @model_validator(mode="before")
@@ -63,7 +59,7 @@ class _TenantInputBase(BaseModel):
         raw_value = data["activityStatus"]
         value = raw_value.value if isinstance(raw_value, Enum) else raw_value
         try:
-            server_value = _TenantActivistatusServerValues(value)
+            _TenantActivistatusServerValues(value)
         except (TypeError, ValueError):
             raise ValueError(
                 f"'activityStatus' must be one of "
@@ -73,27 +69,10 @@ class _TenantInputBase(BaseModel):
 
         _Warnings.deprecated_tenant_activity_status_argument()
 
+        # Preserve historical behaviour where `model_post_init` overwrote
+        # `activityStatus` from `activity_status` (defaulting to ACTIVE/HOT).
         data = dict(data)
         del data["activityStatus"]
-        # ``activity_status`` takes precedence, as it did previously when
-        # ``model_post_init`` overwrote ``activityStatus``. Otherwise,
-        # translate the deprecated server spelling to its supported
-        # equivalent where the class supports it.
-        if "activity_status" not in data and "activityStatusInternal" not in data:
-            mapped_value = {
-                _TenantActivistatusServerValues.HOT: "ACTIVE",
-                _TenantActivistatusServerValues.COLD: "INACTIVE",
-                _TenantActivistatusServerValues.FROZEN: "OFFLOADED",
-            }.get(server_value)
-            field = cls.model_fields.get("activityStatusInternal")
-            annotation = field.annotation if field is not None else None
-            supported_values = (
-                {status.value for status in annotation}
-                if isinstance(annotation, type) and issubclass(annotation, Enum)
-                else set()
-            )
-            if mapped_value in supported_values:
-                data["activity_status"] = mapped_value
         return data
 
 

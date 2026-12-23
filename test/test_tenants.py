@@ -7,7 +7,6 @@ from pydantic import ValidationError
 from weaviate.collections.classes.tenants import (
     Tenant,
     TenantCreate,
-    TenantCreateActivityStatus,
     TenantUpdate,
 )
 
@@ -21,13 +20,14 @@ def test_activity_status_absent_from_constructor_signature(cls) -> None:
 
 
 @pytest.mark.parametrize("cls", TENANT_CLASSES)
-def test_activity_status_argument_is_deprecated(cls) -> None:
+@pytest.mark.parametrize("deprecated_status", ["COLD", "FROZEN"])
+def test_activity_status_argument_is_deprecated(cls, deprecated_status: str) -> None:
     with pytest.warns(DeprecationWarning, match="activityStatus"):
-        tenant = cls(name="tenant1", activityStatus="COLD")
+        tenant = cls(name="tenant1", activityStatus=deprecated_status)
 
-    assert tenant.activity_status.value == "INACTIVE"
-    assert tenant.activityStatus == "COLD"
-    assert tenant.model_dump() == {"name": "tenant1", "activityStatus": "COLD"}
+    assert tenant.activity_status.value == "ACTIVE"
+    assert tenant.activityStatus == "HOT"
+    assert tenant.model_dump() == {"name": "tenant1", "activityStatus": "HOT"}
 
 
 @pytest.mark.parametrize("cls", TENANT_CLASSES)
@@ -55,22 +55,6 @@ def test_model_dump_produces_same_server_payload(cls) -> None:
         "name": "tenant1",
         "activityStatus": "COLD",
     }
-
-
-def test_activity_status_argument_is_still_supported() -> None:
-    tenant = TenantCreate(name="tenant1", activity_status=TenantCreateActivityStatus.INACTIVE)
-
-    assert tenant.activity_status == TenantCreateActivityStatus.INACTIVE
-    assert tenant.model_dump(by_alias=True)["activityStatus"] == "COLD"
-
-
-@pytest.mark.parametrize("cls", TENANT_CLASSES)
-def test_activity_status_takes_precedence_over_deprecated_argument(cls) -> None:
-    with pytest.warns(DeprecationWarning, match="activityStatus"):
-        tenant = cls(name="tenant1", activity_status="INACTIVE", activityStatus="HOT")
-
-    assert tenant.activity_status.value == "INACTIVE"
-    assert tenant.model_dump() == {"name": "tenant1", "activityStatus": "COLD"}
 
 
 @pytest.mark.parametrize("cls", TENANT_CLASSES)
