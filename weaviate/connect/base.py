@@ -60,6 +60,13 @@ class ProtocolParams(BaseModel):
             raise ValueError("port must be between 0 and 65535")
         return v
 
+    @property
+    def _host_and_port(self) -> str:
+        host = self.host
+        if ":" in host and not host.startswith("["):
+            host = f"[{host}]"
+        return f"{host}:{self.port}"
+
     def is_gcp(self) -> bool:
         return "gcp.weaviate.cloud" in self.host
 
@@ -145,7 +152,7 @@ class ConnectionParams(BaseModel):
 
     @property
     def _grpc_target(self) -> str:
-        return f"{self.grpc.host}:{self.grpc.port}"
+        return self.grpc._host_and_port
 
     @property
     def _grpc_web_path_prefix(self) -> str:
@@ -232,7 +239,7 @@ class ConnectionParams(BaseModel):
 
     @property
     def _http_url(self) -> str:
-        return f"{self._http_scheme}://{self.http.host}:{self.http.port}"
+        return f"{self._http_scheme}://{self.http._host_and_port}"
 
 
 def _get_proxies(proxies: Union[dict, str, Proxies, None], trust_env: bool) -> Dict[str, str]:
