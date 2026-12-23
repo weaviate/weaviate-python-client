@@ -228,17 +228,23 @@ class _ConnectionBase:
     def _make_client(self, colour: Literal["sync"]) -> Client: ...
 
     def _make_client(self, colour: executor.Colour) -> Union[AsyncClient, Client]:
+        limits = Limits(
+            max_connections=self.__connection_config.session_pool_maxsize,
+            max_keepalive_connections=self.__connection_config.session_pool_connections,
+        )
         if colour == "async":
             return AsyncClient(
                 headers=self._headers,
                 mounts=self._make_mounts(colour),
                 trust_env=self.__trust_env,
+                limits=limits,
             )
         if colour == "sync":
             return Client(
                 headers=self._headers,
                 mounts=self._make_mounts(colour),
                 trust_env=self.__trust_env,
+                limits=limits,
             )
 
     @overload
