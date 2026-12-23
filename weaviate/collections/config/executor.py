@@ -15,7 +15,6 @@ from typing import (
 
 from httpx import Response
 from pydantic_core import ValidationError
-from typing_extensions import deprecated
 
 from weaviate.collections.classes.config import (
     CollectionConfig,
@@ -39,10 +38,7 @@ from weaviate.collections.classes.config_methods import (
     _collection_config_from_json,
     _collection_config_simple_from_json,
 )
-from weaviate.collections.classes.config_named_vectors import (
-    _NamedVectorConfigCreate,
-    _NamedVectorConfigUpdate,
-)
+from weaviate.collections.classes.config_named_vectors import _NamedVectorConfigUpdate
 from weaviate.collections.classes.config_object_ttl import ObjectTTLConfigUpdate
 from weaviate.collections.classes.config_vector_index import (
     VectorIndexConfigDynamicUpdate,
@@ -543,64 +539,35 @@ class _ConfigCollectionExecutor(Generic[ConnectionType]):
         exists = executor.result(self.__reference_exists(reference_name=ref.name))
         return executor.result(resp(exists))
 
-    @overload
-    @deprecated(
-        "Using `Configure.NamedVectors` in `vector_config` is deprecated. Instead, use `Configure.Vectors` or `Configure.MultiVectors`."
-    )
-    def add_vector(
-        self, *, vector_config: Union[_NamedVectorConfigCreate, List[_NamedVectorConfigCreate]]
-    ) -> executor.Result[None]: ...
-
-    @overload
     def add_vector(
         self, *, vector_config: Union[VectorConfigCreate, List[VectorConfigCreate]]
-    ) -> executor.Result[None]: ...
-
-    def add_vector(
-        self,
-        *,
-        vector_config: Union[
-            _NamedVectorConfigCreate,
-            VectorConfigCreate,
-            List[_NamedVectorConfigCreate],
-            List[VectorConfigCreate],
-        ],
     ) -> executor.Result[None]:
-        """Add a vector to the collection in Weaviate.
+        """Add one or more named vectors to the collection in Weaviate.
 
         Args:
-            vector_config: The vector configuration to add to the collection.
+            vector_config: A configuration or list of configurations from `Configure.Vectors`
+                or `Configure.MultiVectors`. Specify a name for each vector.
 
         Raises:
             weaviate.exceptions.WeaviateConnectionError: If the network connection to Weaviate fails.
             weaviate.exceptions.UnexpectedStatusCodeError: If Weaviate reports a non-OK status.
-            weaviate.exceptions.WeaviateInvalidInputError: If the vector already exists in the collection.
+            weaviate.exceptions.WeaviateInvalidInputError: If the vector configuration fails client-side validation.
         """
         _validate_input(
             [
                 _ValidateArgument(
-                    expected=[
-                        _NamedVectorConfigCreate,
-                        VectorConfigCreate,
-                        List[_NamedVectorConfigCreate],
-                        List[VectorConfigCreate],
-                    ],
+                    expected=[VectorConfigCreate, List[VectorConfigCreate]],
                     name="vector_config",
                     value=vector_config,
                 )
             ]
         )
         if isinstance(vector_config, list):
-            for c in vector_config:
-                if isinstance(c, _NamedVectorConfigCreate):
-                    _Warnings.named_vector_syntax_in_config_add_vector(c.name)
-                if c.name is None:
+            for vector in vector_config:
+                if vector.name is None:
                     raise WeaviateInvalidInputError(
                         "The configured vector must have a name when adding it to a collection."
                     )
-        if isinstance(vector_config, _NamedVectorConfigCreate):
-            _Warnings.named_vector_syntax_in_config_add_vector(vector_config.name)
-            vector_config = [vector_config]
         if isinstance(vector_config, VectorConfigCreate):
             vector_config = [vector_config]
 

@@ -1947,16 +1947,17 @@ def test_config_add_vector(
     config = collection.config.get()
     assert config.vector_config is not None
     assert "vec" in config.vector_config
+    original_vectors = set(config.vector_config)
 
-    # Use deprecated syntax
     collection.config.add_vector(
-        vector_config=Configure.NamedVectors.none(
-            name="vec2",
-        ),
+        vector_config=[
+            Configure.Vectors.self_provided(name="vec2"),
+            Configure.Vectors.self_provided(name="vec3"),
+        ],
     )
     config = collection.config.get()
     assert config.vector_config is not None
-    assert "vec2" in config.vector_config
+    assert original_vectors | {"vec2", "vec3"} <= config.vector_config.keys()
 
 
 @pytest.mark.parametrize(
