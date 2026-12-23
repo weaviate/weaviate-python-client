@@ -2,7 +2,6 @@ from datetime import datetime
 from typing import Any, Dict, Generic, List, Literal, Optional, Union, cast, overload
 
 from httpx import Response
-from typing_extensions import deprecated
 
 from weaviate.connect import executor
 from weaviate.connect.v4 import ConnectionType, _ExpectedStatusCodes
@@ -74,34 +73,13 @@ class _BaseExecutor(Generic[ConnectionType]):
             status_codes=_ExpectedStatusCodes(ok_in=[200], error="Get roles of user"),
         )
 
-    def _get_roles_of_user_deprecated(
-        self,
-        user_id: str,
-    ) -> executor.Result[Union[Dict[str, Role], Dict[str, RoleBase]]]:
-        path = f"/authz/users/{escape_string(user_id)}/roles"
-
-        def resp(res: Response) -> Union[Dict[str, Role], Dict[str, RoleBase]]:
-            return {role["name"]: Role._from_weaviate_role(role) for role in res.json()}
-
-        return executor.execute(
-            response_callback=resp,
-            method=self._connection.get,
-            path=path,
-            error_msg=f"Could not get roles of user {user_id}",
-            status_codes=_ExpectedStatusCodes(ok_in=[200], error="Get roles of user"),
-        )
-
     def _assign_roles_to_user(
         self,
         roles: List[str],
         user_id: str,
-        user_type: Optional[USER_TYPE],
+        user_type: USER_TYPE,
     ) -> executor.Result[None]:
         path = f"/authz/users/{escape_string(user_id)}/assign"
-
-        payload: Dict[str, Any] = {"roles": roles}
-        if user_type is not None:
-            payload["userType"] = user_type
 
         def resp(res: Response) -> None:
             pass
@@ -110,7 +88,7 @@ class _BaseExecutor(Generic[ConnectionType]):
             response_callback=resp,
             method=self._connection.post,
             path=path,
-            weaviate_object=payload,
+            weaviate_object={"roles": roles, "userType": user_type},
             error_msg=f"Could not assign roles {roles} to user {user_id}",
             status_codes=_ExpectedStatusCodes(ok_in=[200], error="Assign user to roles"),
         )
@@ -119,13 +97,9 @@ class _BaseExecutor(Generic[ConnectionType]):
         self,
         roles: Union[str, List[str]],
         user_id: str,
-        user_type: Optional[USER_TYPE],
+        user_type: USER_TYPE,
     ) -> executor.Result[None]:
         path = f"/authz/users/{escape_string(user_id)}/revoke"
-
-        payload: Dict[str, Any] = {"roles": roles}
-        if user_type is not None:
-            payload["userType"] = user_type
 
         def resp(res: Response) -> None:
             pass
@@ -134,7 +108,7 @@ class _BaseExecutor(Generic[ConnectionType]):
             response_callback=resp,
             method=self._connection.post,
             path=path,
-            weaviate_object=payload,
+            weaviate_object={"roles": roles, "userType": user_type},
             error_msg=f"Could not revoke roles {roles} from user {user_id}",
             status_codes=_ExpectedStatusCodes(ok_in=[200], error="Revoke roles from user"),
         )
@@ -145,7 +119,7 @@ class _UsersExecutor(Generic[ConnectionType], _BaseExecutor[ConnectionType]):
         """Get the currently authenticated user.
 
         Returns:
-            A user object.
+            An `OwnUser` whose `roles` dictionary maps role names to `Role` objects.
         """
         path = "/users/own-info"
 
@@ -171,66 +145,6 @@ class _UsersExecutor(Generic[ConnectionType], _BaseExecutor[ConnectionType]):
             path=path,
             error_msg="Could not get roles",
             status_codes=_ExpectedStatusCodes(ok_in=[200], error="Get own roles"),
-        )
-
-    @deprecated(
-        """This method is deprecated and will be removed in Q4 25.
-                Please use `users.db.get_assigned_roles` and/or `users.oidc.get_assigned_roles` instead."""
-    )
-    def get_assigned_roles(self, user_id: str) -> executor.Result[Dict[str, Role]]:
-        """Get the roles assigned to a user.
-
-        Args:
-            user_id: The user ID to get the roles for.
-
-        Returns:
-            A dictionary with role names as keys and the `Role` objects as values.
-        """
-        # cast here because the deprecated method is only used in the deprecated class and this type is known
-        return cast(Dict[str, Role], self._get_roles_of_user_deprecated(user_id))
-
-    @deprecated(
-        """This method is deprecated and will be removed in Q4 25.
-                Please use `users.db.assign_roles` and/or `users.oidc.assign_roles` instead."""
-    )
-    def assign_roles(
-        self,
-        *,
-        user_id: str,
-        role_names: Union[str, List[str]],
-    ) -> executor.Result[None]:
-        """Assign roles to a user.
-
-        Args:
-            role_names: The names of the roles to assign to the user.
-            user_id: The user to assign the roles to.
-        """
-        return self._assign_roles_to_user(
-            [role_names] if isinstance(role_names, str) else role_names,
-            user_id,
-            None,
-        )
-
-    @deprecated(
-        """This method is deprecated and will be removed in Q4 25.
-                Please use `users.db.revoke_roles` and/or `users.oidc.revoke_roles` instead."""
-    )
-    def revoke_roles(
-        self,
-        *,
-        user_id: str,
-        role_names: Union[str, List[str]],
-    ) -> executor.Result[None]:
-        """Revoke roles from a user.
-
-        Args:
-            role_names: The names of the roles to revoke from the user.
-            user_id: The user to revoke the roles from.
-        """
-        return self._revoke_roles_from_user(
-            [role_names] if isinstance(role_names, str) else role_names,
-            user_id,
-            None,
         )
 
 
@@ -259,13 +173,20 @@ class _UsersOIDCExecutor(Generic[ConnectionType], _BaseExecutor[ConnectionType])
         user_id: str,
         include_permissions: bool = False,
     ) -> executor.Result[Union[Dict[str, Role], Dict[str, RoleBase]]]:
-        """Get the roles assigned to a user specific to the configured OIDC's dynamic auth functionality.
+        """Get the roles assigned to an OIDC user.
 
         Args:
-            user_id: The user ID to get the roles for.
+            user_id: The ID of the OIDC user.
+            include_permissions: Whether to include permissions for each role.
 
         Returns:
-            A dictionary with role names as keys and the `Role` objects as values.
+            A dictionary keyed by role name, with `Role` values if `include_permissions`
+            is true and `RoleBase` values otherwise.
+
+        Raises:
+            InsufficientPermissionsError: If the caller cannot read the target user or
+                any requested role's permissions. A DB caller with the same ID is not
+                treated as the target user.
         """
         return self._get_roles_of_user(
             user_id,
@@ -279,7 +200,7 @@ class _UsersOIDCExecutor(Generic[ConnectionType], _BaseExecutor[ConnectionType])
         user_id: str,
         role_names: Union[str, List[str]],
     ) -> executor.Result[None]:
-        """Assign roles to a user specific to the configured OIDC's dynamic auth functionality.
+        """Assign roles to an OIDC user.
 
         Args:
             role_names: The names of the roles to assign to the user.
@@ -297,7 +218,9 @@ class _UsersOIDCExecutor(Generic[ConnectionType], _BaseExecutor[ConnectionType])
         user_id: str,
         role_names: Union[str, List[str]],
     ) -> executor.Result[None]:
-        """Revoke roles from a user specific to the configured OIDC's dynamic auth functionality.
+        """Revoke roles from an OIDC user without changing any same-ID DB user's roles.
+
+        The server rejects this request if OIDC is disabled.
 
         Args:
             role_names: The names of the roles to revoke from the user.
@@ -337,13 +260,20 @@ class _UsersDBExecutor(Generic[ConnectionType], _BaseExecutor[ConnectionType]):
     def get_assigned_roles(
         self, *, user_id: str, include_permissions: bool = False
     ) -> executor.Result[Union[Dict[str, Role], Dict[str, RoleBase]]]:
-        """Get the roles assigned to a user.
+        """Get the roles assigned to a DB user.
 
         Args:
-            user_id: The user ID to get the roles for.
+            user_id: The ID of the DB user.
+            include_permissions: Whether to include permissions for each role.
 
         Returns:
-            A dictionary with role names as keys and the `Role` objects as values.
+            A dictionary keyed by role name, with `Role` values if `include_permissions`
+            is true and `RoleBase` values otherwise.
+
+        Raises:
+            InsufficientPermissionsError: If the caller cannot read the target user or
+                any requested role's permissions. An OIDC caller with the same ID is not
+                treated as the target user.
         """
         return self._get_roles_of_user(
             user_id,
@@ -357,7 +287,7 @@ class _UsersDBExecutor(Generic[ConnectionType], _BaseExecutor[ConnectionType]):
         user_id: str,
         role_names: Union[str, List[str]],
     ) -> executor.Result[None]:
-        """Assign roles to a user.
+        """Assign roles to a DB user.
 
         Args:
             role_names: The names of the roles to assign to the user.
@@ -372,7 +302,7 @@ class _UsersDBExecutor(Generic[ConnectionType], _BaseExecutor[ConnectionType]):
     def revoke_roles(
         self, *, user_id: str, role_names: Union[str, List[str]]
     ) -> executor.Result[None]:
-        """Revoke roles from a user.
+        """Revoke roles from a DB user without changing any same-ID OIDC user's roles.
 
         Args:
             role_names: The names of the roles to revoke from the user.
