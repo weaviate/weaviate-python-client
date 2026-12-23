@@ -1,6 +1,12 @@
 Changelog
 =========
 
+Unreleased
+----------
+
+- Remove eight deprecated Google, AWS, and GPT4All factories. Use service-specific factories for Google and AWS, and ``Configure.Vectors.custom`` to keep the GPT4All module. Convert positional arguments to keywords before migrating. See :ref:`provider-factory-migration` for replacements.
+- Query-time ``GenerativeConfig.aws`` remains deprecated but available for inheriting the collection's AWS service. Stored schema reads and the minimum Weaviate version are unchanged.
+
 Version 4.25.1
 --------------
 This patch version includes:
