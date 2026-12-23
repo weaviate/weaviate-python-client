@@ -662,7 +662,8 @@ class GenerativeConfig:
 
     @staticmethod
     @typing_deprecated(
-        "`aws` is deprecated and will be removed after Q3 '26. Use a service-specific method instead, such as `aws_bedrock`."
+        "`aws` is deprecated. Use `aws_bedrock` or `aws_sagemaker` to select an AWS service explicitly. "
+        "To inherit the collection's AWS service, keep using `aws` without `service`."
     )
     def aws(
         *,
@@ -685,7 +686,7 @@ class GenerativeConfig:
             max_tokens: The maximum number of tokens to generate. Defaults to `None`, which uses the server-defined default
             model: The model to use. Defaults to `None`, which uses the server-defined default
             region: The AWS region to run the model from. Defaults to `None`, which uses the server-defined default
-            service: The AWS service to use. Defaults to `None`, which uses the server-defined default
+            service: The AWS service to use. Omit it or pass an empty string to inherit the collection's AWS service.
             target_model: The target model to use. Defaults to `None`, which uses the server-defined default
             target_variant: The target variant to use. Defaults to `None`, which uses the server-defined default
             temperature: The temperature to use. Defaults to `None`, which uses the server-defined default
@@ -1020,62 +1021,6 @@ class GenerativeConfig:
             model=model,
             n=n,
             temperature=temperature,
-            top_p=top_p,
-        )
-
-    @staticmethod
-    @typing_deprecated(
-        "`google()` is deprecated and will be removed after Q3 '26. Use a service-specific method instead, such as `google_vertex` or `google_gemini`."
-    )
-    def google(
-        *,
-        api_endpoint: Optional[str] = None,
-        endpoint_id: Optional[str] = None,
-        frequency_penalty: Optional[float] = None,
-        max_tokens: Optional[int] = None,
-        model: Optional[str] = None,
-        presence_penalty: Optional[float] = None,
-        project_id: Optional[str] = None,
-        region: Optional[str] = None,
-        stop_sequences: Optional[List[str]] = None,
-        temperature: Optional[float] = None,
-        top_k: Optional[int] = None,
-        top_p: Optional[float] = None,
-    ) -> _GenerativeConfigRuntime:
-        """Create a `_GenerativeGoogle` object for use when performing AI generation using the `generative-google` module.
-
-        See the [documentation](https://weaviate.io/developers/weaviate/model-providers/google/generative)
-        for detailed usage.
-
-        Args:
-            api_endpoint: The API endpoint to use. Defaults to `None`, which uses the server-defined default
-            endpoint_id: The endpoint ID to use. Defaults to `None`, which uses the server-defined default
-            frequency_penalty: The frequency penalty to use. Defaults to `None`, which uses the server-defined default
-            max_tokens: The maximum number of tokens to generate. Defaults to `None`, which uses the server-defined default
-            model: The model ID to use. Defaults to `None`, which uses the server-defined default
-            presence_penalty: The presence penalty to use. Defaults to `None`, which uses the server-defined default
-            project_id: The project ID to use. Defaults to `None`, which uses the server-defined default
-            region: The region to use. Defaults to `None`, which uses the server-defined default
-            stop_sequences: The stop sequences to use. Defaults to `None`, which uses the server-defined default
-            temperature: The temperature to use. Defaults to `None`, which uses the server-defined default
-            top_k: The top K to use. Defaults to `None`, which uses the server-defined default
-            top_p: The top P to use. Defaults to `None`, which uses the server-defined default
-        """
-        return _GenerativeGoogle(
-            api_endpoint=TypeAdapter(AnyHttpUrl).validate_python(api_endpoint)
-            if api_endpoint is not None
-            else None,
-            endpoint_id=endpoint_id,
-            frequency_penalty=frequency_penalty,
-            max_tokens=max_tokens,
-            model=model,
-            presence_penalty=presence_penalty,
-            project_id=project_id,
-            region=region,
-            location=None,
-            stop_sequences=stop_sequences,
-            temperature=temperature,
-            top_k=top_k,
             top_p=top_p,
         )
 
