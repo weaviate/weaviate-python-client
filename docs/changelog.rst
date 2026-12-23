@@ -1,6 +1,50 @@
 Changelog
 =========
 
+Unreleased
+----------
+
+Update these deprecated calls before upgrading:
+
+- Replace ``batch.experimental()`` with ``batch.stream()`` on sync and async clients and collections. Streaming still requires Weaviate 1.36 or later and bidirectional gRPC. Use ``collection.data.insert_many()`` over gRPC-Web or on older supported servers.
+- Replace ``connect_to_wcs`` with ``connect_to_weaviate_cloud`` at the package root or in ``weaviate.connect.helpers``. The parameter order and credential handling are unchanged.
+- Use ``Metrics(...).text(limit=n)`` instead of ``min_occurrences=n``. Drop ``min_occurrences=None`` and keep any existing ``limit``. ``limit`` remains the fourth positional argument. If the fifth argument was ``None``, drop it and keep the fourth. Otherwise, replace the fourth-position ``None`` with the fifth argument's value (including ``0``), then drop the fifth.
+- Import ``GenerativeSearchReturnType`` instead of ``GenerativeNearMediaReturnType`` from ``weaviate.outputs.query``. Keep the four type arguments in the same order.
+
+Import the following names from their modules instead of from ``weaviate``. For example, replace ``from weaviate import Collection`` with ``from weaviate.collections import Collection``.
+
+.. list-table:: Replacements for removed root imports
+   :header-rows: 1
+
+   * - Former root name
+     - Replacement
+   * - ``Collection``
+     - ``weaviate.collections.Collection``
+   * - ``AuthApiKey``, ``AuthBearerToken``, ``AuthClientCredentials``, ``AuthClientPassword``
+     - Import the same names from ``weaviate.auth`` for type annotations and checks. To construct credentials, import ``Auth`` from ``weaviate.classes.init`` and use its ``api_key()``, ``bearer_token()``, ``client_credentials()``, or ``client_password()`` factory.
+   * - ``BackupStorage``
+     - ``weaviate.backup.BackupStorage``
+   * - ``UnexpectedStatusCodeException``, ``ObjectAlreadyExistsException``, ``AuthenticationFailedException``, ``SchemaValidationException``
+     - Import ``UnexpectedStatusCodeError``, ``ObjectAlreadyExistsError``, ``AuthenticationFailedError``, or ``SchemaValidationError`` from ``weaviate.exceptions``.
+   * - ``WeaviateStartUpError``
+     - ``weaviate.exceptions.WeaviateStartUpError``
+   * - ``EmbeddedOptions``
+     - ``weaviate.embedded.EmbeddedOptions``
+   * - ``AdditionalConfig``, ``Config``, ``ConnectionConfig``
+     - Import the same names from ``weaviate.config``.
+   * - ``ConnectionParams``, ``ProtocolParams``
+     - Import the same names from ``weaviate.connect``.
+   * - ``ConsistencyLevel``
+     - ``weaviate.classes.config.ConsistencyLevel``
+   * - ``Shard``
+     - ``weaviate.classes.batch.Shard``
+   * - ``Tenant``, ``TenantActivityStatus``
+     - Import the same names from ``weaviate.classes.tenants``.
+   * - ``WeaviateErrorRetryConf``
+     - No direct v4 equivalent. Review the retry configuration when migrating.
+
+The root lookups for ``ConsistencyLevel``, ``Shard``, ``Tenant``, ``TenantActivityStatus``, and ``WeaviateErrorRetryConf`` previously raised ``KeyError``. Like the other removed names, they now raise ``AttributeError`` on attribute access or ``ImportError`` on explicit import. Pickles that name any of the removed root globals can no longer resolve them.
+
 Version 4.25.1
 --------------
 This patch version includes:

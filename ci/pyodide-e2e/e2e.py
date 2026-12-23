@@ -5,7 +5,6 @@ Not covered: browser CORS (runs under Node) and OIDC (anonymous access only).
 
 import os
 import uuid
-import warnings
 
 import weaviate_client_web  # bootstraps the grpc shim + fetch transport under Emscripten
 
@@ -182,13 +181,11 @@ async def main() -> None:
         ok("batch.stream() -> WeaviateBatchStreamError (clear message)")
 
         try:
-            with warnings.catch_warnings():
-                warnings.simplefilter("ignore")
-                async with client.batch.experimental() as batch:
-                    await batch.add_object(collection=COLL, properties={"title": "x", "idx": 999})
-            raise AssertionError("batch.experimental() did not raise under grpc-web")
-        except WeaviateBatchStreamError:
-            ok("batch.experimental() -> WeaviateBatchStreamError")
+            async with coll.batch.stream():
+                raise AssertionError("collection.batch.stream() did not raise under grpc-web")
+        except WeaviateBatchStreamError as e:
+            assert "grpc-web" in str(e) and "insert_many" in str(e), str(e)
+        ok("collection.batch.stream() -> WeaviateBatchStreamError (clear message)")
 
         for name in (COLL, MT_COLL):
             await client.collections.delete(name)

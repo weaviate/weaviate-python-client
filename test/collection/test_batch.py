@@ -2,6 +2,7 @@ import uuid
 
 import pytest
 
+from weaviate import WeaviateAsyncClient, WeaviateClient
 from weaviate.collections.batch.base import _RateLimitedBatching
 from weaviate.collections.batch.grpc_batch import _validate_props
 from weaviate.collections.classes.batch import (
@@ -13,7 +14,29 @@ from weaviate.collections.classes.batch import (
     ErrorObject,
     ErrorReference,
 )
-from weaviate.exceptions import WeaviateInsertInvalidPropertyError
+from weaviate.connect import ConnectionParams
+from weaviate.exceptions import WeaviateInsertInvalidPropertyError, WeaviateUnsupportedFeatureError
+from weaviate.util import _ServerVersion
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("client_class", [WeaviateClient, WeaviateAsyncClient])
+async def test_batch_stream_requires_weaviate_1_36(
+    client_class: type[WeaviateClient] | type[WeaviateAsyncClient],
+) -> None:
+    client = client_class(ConnectionParams.from_url("http://localhost:8080", 50051))
+    try:
+        client._connection._weaviate_version = _ServerVersion.from_string("1.35.99")
+        for batch in (client.batch, client.collections.use("Test").batch):
+            with pytest.raises(
+                WeaviateUnsupportedFeatureError, match=r"requires at least version 1\.36\.0"
+            ):
+                batch.stream(concurrency=2)
+    finally:
+        if isinstance(client, WeaviateAsyncClient):
+            await client.close()
+        else:
+            client.close()
 
 
 def _error_object(index: int) -> ErrorObject:
