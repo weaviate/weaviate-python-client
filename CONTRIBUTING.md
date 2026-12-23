@@ -58,6 +58,8 @@ Before changing client behavior, check what existing callers observe. For exampl
 
 - For changes to server interactions, check the [OpenAPI specification](https://github.com/weaviate/weaviate/blob/main/openapi-specs/schema.json) or [gRPC definitions](https://github.com/weaviate/weaviate/tree/main/grpc/proto) for the [server versions the client supports](https://docs.weaviate.io/weaviate/client-libraries/python#releases). Check the server implementation or tests if the expected behavior is unclear.
 - For new or changed public APIs, compare the equivalent operation in other Weaviate clients, such as [TypeScript](https://github.com/weaviate/typescript-client), [Go](https://github.com/weaviate/weaviate-go-client), [Java](https://github.com/weaviate/java-client) or [C#](https://github.com/weaviate/csharp-client). Aim for consistent behavior while following Python conventions for names and signatures.
+- Treat type annotations, overloads and exports as part of the public API. Keep signatures consistent with runtime behavior. Prefer existing public types to private implementation types.
+- Check how the client handles invalid inputs, unsupported server versions and server errors. Reuse the client's existing exception types, warnings and version checks where appropriate.
 
 ### Documentation
 
