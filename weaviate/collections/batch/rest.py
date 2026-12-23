@@ -38,7 +38,7 @@ class _BatchREST:
             payload = _decode_json_response_list(res, "batch ref")
             assert payload is not None
             errors = {
-                idx: ErrorReference(
+                references[idx].index: ErrorReference(
                     message=entry["result"]["errors"]["error"][0]["message"],
                     reference=BatchReference._from_internal(references[idx]),
                 )
