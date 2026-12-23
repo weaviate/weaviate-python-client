@@ -1,6 +1,25 @@
 Changelog
 =========
 
+Unreleased
+----------
+
+The following deprecated roles and users methods have been removed. The minimum Weaviate version is unchanged.
+
+- Replace ``client.roles.get_current_roles()`` with ``client.users.get_my_user()``. The returned user's ``roles`` dictionary is keyed by role name. Use ``list(user.roles.values())`` if you need a list. With the async client, await ``get_my_user()`` before reading ``user.roles``.
+- Replace ``client.roles.get_assigned_user_ids(role_name)`` with ``client.roles.get_user_assignments(role_name)``. Keep both ``user_id`` and ``user_type`` when identifying a principal: a DB user and an OIDC user with the same ID can both hold the role.
+- Replace ``client.users.get_assigned_roles()``, ``assign_roles()`` and ``revoke_roles()`` with the methods on ``client.users.db`` or ``client.users.oidc`` for the intended principal. Pass ``user_id`` by keyword. The typed read returns ``RoleBase`` values by default. Pass ``include_permissions=True`` for ``Role`` values with permissions. The old read combined DB and OIDC assignments and could return a visible subset where a typed full read can return HTTP 403 (``InsufficientPermissionsError``). A same-ID read across user types is not a self-read and can return 403 even without requesting permissions.
+- Before upgrading, review DB and OIDC grants from the old untyped ``client.users.assign_roles()``
+  and arrange cleanup of unintended grants. Unlike the old untyped writes, typed writes affect
+  only the selected user type.
+
+  - With OIDC enabled, the old call could grant a role to both types even if no DB user existed.
+    ``client.users.oidc.revoke_roles()`` leaves that DB grant in place. An otherwise valid and
+    authorized ``client.users.db.revoke_roles()`` request returns HTTP 404 if the DB user does not
+    exist. A DB user later created with the same ID can inherit the stored grant.
+  - ``client.users.db.revoke_roles()`` leaves stored OIDC grants in place. The server rejects
+    ``client.users.oidc.revoke_roles()`` when OIDC is disabled.
+
 Version 4.25.1
 --------------
 This patch version includes:
