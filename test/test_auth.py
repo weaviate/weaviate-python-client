@@ -4,6 +4,7 @@ import httpx
 import pytest
 
 import weaviate.classes as wvc
+from weaviate.auth import AuthCredentials
 from weaviate.connect.authentication import _Auth
 
 
@@ -24,6 +25,20 @@ def test_bearer_validation(
         assert str(w.message).startswith("Auth003")
     else:
         assert len(recwarn) == 0
+
+
+@pytest.mark.parametrize(
+    "credentials",
+    [
+        wvc.init.Auth.api_key("SECRET"),
+        wvc.init.Auth.bearer_token(access_token="SECRET", refresh_token="SECRET"),
+        wvc.init.Auth.client_credentials(client_secret="SECRET", scope="scope"),
+        wvc.init.Auth.client_password(username="user", password="SECRET", scope="scope"),
+    ],
+)
+def test_credentials_repr_omits_secrets(credentials: AuthCredentials) -> None:
+    assert "SECRET" not in repr(credentials)
+    assert "SECRET" not in str(credentials)
 
 
 @pytest.fixture

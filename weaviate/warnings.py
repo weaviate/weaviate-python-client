@@ -141,6 +141,14 @@ class _Warnings:
         )
 
     @staticmethod
+    def deprecated_tenant_activity_status_argument() -> None:
+        warnings.warn(
+            message="""Dep034: The `activityStatus` argument is deprecated, has no effect, and will be removed in a future release. Please use `activity_status` instead.""",
+            category=DeprecationWarning,
+            stacklevel=1,
+        )
+
+    @staticmethod
     def oidc_with_wcd_deprecated() -> None:
         warnings.warn(
             message="""Dep022: connecting to Weaviate Cloud (WCD) using OIDC is deprecated and will be removed in August 2025. Please use API keys instead.""",
@@ -286,6 +294,16 @@ class _Warnings:
         warnings.warn(
             message=f"""Dep032: `skip_vectorization` on property "{property_name}" has no effect when the collection is
             created with `vector_config`. Use `source_properties` on the vector to choose which properties are vectorized.""",
+            category=DeprecationWarning,
+            stacklevel=1,
+        )
+
+    @staticmethod
+    def backup_permission_without_principals() -> None:
+        warnings.warn(
+            message="""Dep033: You are using `Permissions.backup()` with `collection` but without `user` and `role`, which is deprecated.
+            Weaviate currently applies such a permission to every user and every role as well. From v4.29.0 of the client it will apply to the collections only.
+            To keep the current behaviour, pass `user="*", role="*"`. To apply it to the collections only, pass `user=[], role=[]`.""",
             category=DeprecationWarning,
             stacklevel=1,
         )

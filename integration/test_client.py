@@ -23,7 +23,7 @@ from weaviate.exceptions import WeaviateClosedClientError, WeaviateStartUpError
 WCS_HOST = "piblpmmdsiknacjnm1ltla.c1.europe-west3.gcp.weaviate.cloud"
 WCS_URL = f"https://{WCS_HOST}"
 WCS_GRPC_HOST = f"grpc-{WCS_HOST}"
-WCS_CREDS = wvc.init.Auth.api_key("cy4ua772mBlMdfw3YnclqAWzFhQt0RLIN0sl")
+WCS_CREDS = wvc.init.Auth.api_key(os.getenv("WCS_JOURNEY_KEY", ""))
 
 ClientFactory = Callable[[int, int], weaviate.WeaviateClient]
 
@@ -103,6 +103,8 @@ def test_fail_to_connect_with_bad_wcs_url() -> None:
     ],
 )
 def test_fail_to_connect_with_bad_custom_wcs_setup_rest(bad_config: dict) -> None:
+    if WCS_CREDS.api_key == "":
+        pytest.skip("No WCS_JOURNEY_KEY found.")
     with pytest.raises(WeaviateStartUpError):
         weaviate.connect_to_custom(**bad_config, auth_credentials=WCS_CREDS)
 
@@ -137,6 +139,8 @@ def test_fail_to_connect_with_bad_custom_wcs_setup_rest(bad_config: dict) -> Non
     ],
 )
 def test_fail_to_connect_with_bad_custom_wcs_setup_grpc(bad_config: dict) -> None:
+    if WCS_CREDS.api_key == "":
+        pytest.skip("No WCS_JOURNEY_KEY found.")
     with pytest.raises(weaviate.exceptions.WeaviateGRPCUnavailableError):
         weaviate.connect_to_custom(**bad_config, auth_credentials=WCS_CREDS)
 
@@ -156,6 +160,8 @@ def test_fail_to_connect_with_bad_custom_wcs_setup_rest_and_grpc() -> None:
 
 
 def test_connect_to_wcs() -> None:
+    if WCS_CREDS.api_key == "":
+        pytest.skip("No WCS_JOURNEY_KEY found.")
     with weaviate.connect_to_wcs(
         "https://piblpmmdsiknacjnm1ltla.c1.europe-west3.gcp.weaviate.cloud",
         auth_credentials=WCS_CREDS,
@@ -533,6 +539,8 @@ def test_client_with_skip_init_check(request: SubRequest) -> None:
 
 @pytest.mark.parametrize("timeout", [(1, 2), Timeout(query=1, insert=2, init=2)])
 def test_client_with_extra_options(timeout: Union[Tuple[int, int], Timeout]) -> None:
+    if WCS_CREDS.api_key == "":
+        pytest.skip("No WCS_JOURNEY_KEY found.")
     additional_config = wvc.init.AdditionalConfig(timeout=timeout, trust_env=True)
 
     for client in [
@@ -560,6 +568,8 @@ def test_client_with_extra_options(timeout: Union[Tuple[int, int], Timeout]) -> 
 
 @pytest.mark.asyncio
 async def test_async_client_with_extra_options() -> None:
+    if WCS_CREDS.api_key == "":
+        pytest.skip("No WCS_JOURNEY_KEY found.")
     additional_config = wvc.init.AdditionalConfig(
         timeout=Timeout(query=2, insert=4, init=4), trust_env=True
     )
@@ -604,6 +614,8 @@ def test_client_is_not_ready() -> None:
 
 
 def test_client_is_ready() -> None:
+    if WCS_CREDS.api_key == "":
+        pytest.skip("No WCS_JOURNEY_KEY found.")
     with weaviate.connect_to_wcs(
         cluster_url=WCS_URL, auth_credentials=WCS_CREDS, skip_init_checks=True
     ) as client:
@@ -612,6 +624,8 @@ def test_client_is_ready() -> None:
 
 @pytest.mark.asyncio
 async def test_async_client_is_ready() -> None:
+    if WCS_CREDS.api_key == "":
+        pytest.skip("No WCS_JOURNEY_KEY found.")
     async with weaviate.use_async_with_weaviate_cloud(
         cluster_url=WCS_URL, auth_credentials=WCS_CREDS, skip_init_checks=True
     ) as client:
@@ -628,6 +642,8 @@ def test_client_is_not_live() -> None:
 
 
 def test_client_is_live() -> None:
+    if WCS_CREDS.api_key == "":
+        pytest.skip("No WCS_JOURNEY_KEY found.")
     with weaviate.connect_to_wcs(
         cluster_url=WCS_URL, auth_credentials=WCS_CREDS, skip_init_checks=True
     ) as client:
@@ -636,6 +652,8 @@ def test_client_is_live() -> None:
 
 @pytest.mark.asyncio
 async def test_async_client_is_live() -> None:
+    if WCS_CREDS.api_key == "":
+        pytest.skip("No WCS_JOURNEY_KEY found.")
     async with weaviate.use_async_with_weaviate_cloud(
         cluster_url=WCS_URL, auth_credentials=WCS_CREDS, skip_init_checks=True
     ) as client:
