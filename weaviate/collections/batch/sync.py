@@ -1,3 +1,4 @@
+import math
 import threading
 import time
 import uuid as uuid_package
@@ -136,7 +137,11 @@ class _BatchBaseSync:
         # this is how long an insert will take to timeout for, so we wait at most this time +5s for the batch to finish after shutdown is initiated, in case the server never hangs up
         shutdown_timeout = self.__connection.timeout_config.insert + 5
         try:
-            self.__bg_threads.join(shutdown_timeout)
+            self.__bg_threads.join(
+                None
+                if shutdown_timeout == math.inf
+                else min(shutdown_timeout, threading.TIMEOUT_MAX)
+            )
         except TimeoutError as e:
             raise WeaviateBatchStreamError(
                 "Background batch threads did not terminate after forced shutdown."
