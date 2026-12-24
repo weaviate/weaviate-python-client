@@ -364,10 +364,7 @@ class _BatchBaseSync:
                             message=error.error,
                             object_=cached,
                         )
-                        result_objs += BatchObjectReturn(
-                            _all_responses=[err],
-                            errors={cached.index: err},
-                        )
+                        result_objs += BatchObjectReturn(errors={cached.index: err})
                         failed_objs.append(err)
                         logger.warning(
                             {
@@ -407,10 +404,7 @@ class _BatchBaseSync:
                         except KeyError:
                             continue
                         uuid = uuid_package.UUID(success.uuid)
-                        result_objs += BatchObjectReturn(
-                            _all_responses=[uuid],
-                            uuids={cached.index: uuid},
-                        )
+                        result_objs += BatchObjectReturn(uuids={cached.index: uuid})
                     if success.HasField("beacon"):
                         try:
                             with self.__refs_cache_lock:

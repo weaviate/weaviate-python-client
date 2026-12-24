@@ -1,6 +1,17 @@
 Changelog
 =========
 
+Unreleased
+----------
+Breaking changes:
+    - Remove ``BatchObjectReturn.all_responses`` (Dep020). Use ``result.uuids`` for successful inserts
+      and ``result.errors`` for failures. If you use a batch manager, read failures from
+      ``client.batch.failed_objects`` or ``collection.batch.failed_objects`` instead. When an entire
+      request fails, its request-local error keys can overwrite earlier entries in the merged error map.
+      When combining batch results, the client keeps at most 100,000 successful UUIDs, trimming lower
+      indices first.
+    - Construct ``BatchObjectReturn`` with keyword arguments. Positional arguments now raise ``TypeError``.
+
 Version 4.25.1
 --------------
 This patch version includes:

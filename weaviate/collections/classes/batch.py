@@ -1,6 +1,6 @@
 import uuid as uuid_package
 from dataclasses import dataclass, field
-from typing import Any, Dict, Generic, List, Optional, TypeVar, Union, cast
+from typing import Any, Dict, Generic, Optional, TypeVar, Union, cast
 
 from pydantic import BaseModel, Field, field_validator
 
@@ -8,7 +8,6 @@ from weaviate.collections.classes.internal import ReferenceInputs
 from weaviate.collections.classes.types import WeaviateField
 from weaviate.types import BEACON, UUID, VECTORS
 from weaviate.util import _capitalize_first_letter, _get_vector_v4, get_valid_uuid
-from weaviate.warnings import _Warnings
 
 MAX_STORED_RESULTS = 100000
 
@@ -202,25 +201,20 @@ class ErrorReference:
     reference: BatchReference
 
 
-@dataclass
+@dataclass(kw_only=True)
 class BatchObjectReturn:
-    """This class contains the results of a batch `insert_many` operation.
-
-    Since the individual objects within the batch can error for differing reasons, the data is split up within this class for ease use when performing error checking, handling, and data revalidation.
-
-    NOTE:
-        Due to concerns over memory usage, this object will only ever store the last `MAX_STORED_RESULTS` uuids in the `uuids` dictionary and `MAX_STORED_RESULTS` in the `all_responses` list.
-        If more than `MAX_STORED_RESULTS` uuids are added to the dictionary, the oldest uuids will be removed. If the number of objects inserted in this batch exceeds `MAX_STORED_RESULTS`, the `all_responses` list will only contain the last `MAX_STORED_RESULTS` objects.
-        The keys of the `errors` and `uuids` dictionaries will always be equivalent to the `original_index` of the objects as you added them to the batching loop but won't necessarily be the same as the indices in the `all_responses` list because of this.
+    """Results of inserting objects in a batch. Construct this type with keyword arguments.
 
     Attributes:
         elapsed_seconds: The time taken to perform the batch operation.
-        errors: A dictionary of all the failed responses from the batch operation. The keys are the indices of the objects in the batch, and the values are the `Error` objects.
-        uuids: A dictionary of all the successful responses from the batch operation. The keys are the indices of the objects in the batch, and the values are the `uuid_package.UUID` objects.
-        has_errors: A boolean indicating whether or not any of the objects in the batch failed to be inserted. If this is `True`, then the `errors` dictionary will contain at least one entry.
+        errors: Insertion failures as `ErrorObject` values. If an entire request fails, the
+            keys can be positions within that request. Use `ErrorObject.object_` to identify
+            the failed object.
+        uuids: Successful UUIDs keyed by zero-based input index. When combining results, the
+            client retains at most `MAX_STORED_RESULTS` UUIDs and trims lower indices first.
+        has_errors: Whether any object failed to be inserted.
     """
 
-    _all_responses: List[Union[uuid_package.UUID, ErrorObject]] = field(default_factory=list)
     elapsed_seconds: float = 0.0
     errors: Dict[int, ErrorObject] = field(default_factory=dict)
     uuids: Dict[int, uuid_package.UUID] = field(default_factory=dict)
@@ -229,18 +223,7 @@ class BatchObjectReturn:
     def __post_init__(self) -> None:
         self.has_errors = self.has_errors or len(self.errors) > 0
 
-    @property
-    def all_responses(self) -> List[Union[uuid_package.UUID, ErrorObject]]:
-        """@deprecated: A list of all the responses from the batch operation. Each response is either a `uuid_package.UUID` object or an `Error` object.
-
-        WARNING: This only stores the last `MAX_STORED_RESULTS` objects. If more than `MAX_STORED_RESULTS` objects are added to the batch, the oldest objects will be removed from this list.
-        """
-        _Warnings.batch_results_objects_all_responses_attribute()
-        return self._all_responses
-
     def __add__(self, other: "BatchObjectReturn") -> "BatchObjectReturn":
-        self._all_responses += other._all_responses
-
         self.errors.update(other.errors)
         self.uuids.update(other.uuids)
         self.has_errors = self.has_errors or other.has_errors
@@ -251,15 +234,12 @@ class BatchObjectReturn:
             for k in range(old_min, old_max - MAX_STORED_RESULTS + 1):
                 if k in self.uuids:
                     del self.uuids[k]
-        if len(self._all_responses) > MAX_STORED_RESULTS:
-            self._all_responses = self._all_responses[-MAX_STORED_RESULTS:]
 
         return self
 
     def add_uuids(self, uuids: Dict[int, uuid_package.UUID]) -> None:
-        """Add a list of uuids to the batch return object."""
+        """Merge successful UUIDs and apply the UUID retention limit."""
         self.uuids.update(uuids)
-        self._all_responses.extend(uuids.values())
 
         if len(self.uuids) >= MAX_STORED_RESULTS:
             old_max = max(self.uuids.keys())
@@ -267,14 +247,11 @@ class BatchObjectReturn:
             for k in range(old_min, old_max - MAX_STORED_RESULTS + 1):
                 if k in self.uuids:
                     del self.uuids[k]
-        if len(self._all_responses) > MAX_STORED_RESULTS:
-            self._all_responses = self._all_responses[-MAX_STORED_RESULTS:]
 
     def add_errors(self, errors: Dict[int, ErrorObject]) -> None:
-        """Add a list of errors to the batch return object."""
+        """Record errors and remove UUIDs with matching keys."""
         self.has_errors = True
         self.errors.update(errors)
-        self._all_responses.extend(errors.values())
 
         for key in errors.keys():
             if key in self.uuids:
