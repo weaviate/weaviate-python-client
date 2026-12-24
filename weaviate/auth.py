@@ -1,6 +1,6 @@
 """Authentication class definitions."""
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import List, Optional, Union
 
 from weaviate.warnings import _Warnings
@@ -19,7 +19,7 @@ class _ClientCredentials:
       - space separated string: "scope1 scope2"
     """
 
-    client_secret: str
+    client_secret: str = field(repr=False)
     scope: Optional[SCOPES] = None
 
     def __post_init__(self) -> None:
@@ -43,7 +43,7 @@ class _ClientPassword:
     """
 
     username: str
-    password: str
+    password: str = field(repr=False)
     scope: Optional[SCOPES] = None
 
     def __post_init__(self) -> None:
@@ -66,9 +66,9 @@ class _BearerToken:
     access token is up.
     """
 
-    access_token: str
+    access_token: str = field(repr=False)
     expires_in: int = 60
-    refresh_token: Optional[str] = None
+    refresh_token: Optional[str] = field(default=None, repr=False)
 
     def __post_init__(self) -> None:
         if self.expires_in and self.expires_in < 0:
@@ -79,7 +79,7 @@ class _BearerToken:
 class _APIKey:
     """Using the given API key to authenticate with weaviate."""
 
-    api_key: str
+    api_key: str = field(repr=False)
 
 
 class Auth:

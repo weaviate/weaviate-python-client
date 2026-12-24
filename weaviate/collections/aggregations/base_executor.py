@@ -40,12 +40,16 @@ class _BaseExecutor(Generic[ConnectionType]):
         self._name = name
         self._tenant = tenant
         self._consistency_level = consistency_level
-        self._grpc = _AggregateGRPC(
-            weaviate_version=connection._weaviate_version,
-            name=name,
-            tenant=tenant,
-            consistency_level=consistency_level,
-            validate_arguments=validate_arguments,
+        self._validate_arguments = validate_arguments
+
+    @property
+    def _grpc(self) -> _AggregateGRPC:
+        return _AggregateGRPC(
+            weaviate_version=self._connection._weaviate_version,
+            name=self._name,
+            tenant=self._tenant,
+            consistency_level=self._consistency_level,
+            validate_arguments=self._validate_arguments,
         )
 
     def _to_result(

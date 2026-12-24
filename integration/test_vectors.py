@@ -269,6 +269,12 @@ def test_batch_add(collection_factory: CollectionFactory) -> None:
     assert obj.vector["title"] is not None
     assert obj.vector["bringYourOwn"] == [0.5, 0.25, 0.75]
 
+    obj = collection.query.fetch_object_by_id(uuid1, include_vector="bringYourOwn")
+    assert obj.vector == {"bringYourOwn": [0.5, 0.25, 0.75]}
+
+    obj = collection.query.fetch_object_by_id(uuid1, include_vector=("bringYourOwn",))
+    assert obj.vector == {"bringYourOwn": [0.5, 0.25, 0.75]}
+
 
 def test_named_vector_with_index_config(collection_factory: CollectionFactory) -> None:
     collection = collection_factory(
@@ -562,6 +568,9 @@ def test_multi_query_error_no_target_vector(collection_factory: CollectionFactor
 
     # throws an error in the server instead as implicit multi vector is understood now as using multi-vectors
     with pytest.raises(WeaviateQueryError):
+        collection.query.near_vector([[1.0, 0.0], [0.0, 1.0]])
+
+    with pytest.raises(WeaviateInvalidInputError):
         collection.query.near_vector([[1.0, 0.0], [1.0, 0.0, 0.0]])
 
     with pytest.raises(WeaviateInvalidInputError):

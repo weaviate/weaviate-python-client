@@ -28,8 +28,8 @@ from weaviate.export.export import (
     ExportStorage,
 )
 from weaviate.util import (
-    _capitalize_first_letter,
     _decode_json_response_dict,
+    _normalize_collection_selector,
 )
 
 
@@ -73,6 +73,10 @@ class _ExportExecutor(Generic[ConnectionType]):
     ) -> executor.Result[Union[ExportCreateReturn, ExportStatusReturn]]:
         """Create an export of all/per collection Weaviate objects.
 
+        For both include and exclude lists, `namespace:collection` preserves the namespace
+        and capitalizes the first letter of the collection name. Export matches exact names;
+        it does not expand wildcard patterns such as `namespace:*`.
+
         Args:
             export_id: The identifier name of the export.
             backend: The backend storage where to create the export.
@@ -89,7 +93,8 @@ class _ExportExecutor(Generic[ConnectionType]):
 
         Raises:
             weaviate.exceptions.UnexpectedStatusCodeError: If weaviate reports a non-OK status.
-            TypeError: One of the arguments have a wrong type.
+            TypeError: One of the arguments has the wrong type, including a non-string collection selector.
+            ValueError: A collection selector has an empty component or more than one colon.
         """
         if self._connection._weaviate_version.is_lower_than(1, 37, 0):
             raise WeaviateUnsupportedFeatureError(
@@ -315,8 +320,8 @@ def _get_and_validate_create_arguments(
             "Either 'include_collections' OR 'exclude_collections' can be set, not both."
         )
 
-    include_classes = [_capitalize_first_letter(cls) for cls in include_classes]
-    exclude_classes = [_capitalize_first_letter(cls) for cls in exclude_classes]
+    include_classes = [_normalize_collection_selector(cls) for cls in include_classes]
+    exclude_classes = [_normalize_collection_selector(cls) for cls in exclude_classes]
 
     return (export_id, backend, include_classes, exclude_classes)
 

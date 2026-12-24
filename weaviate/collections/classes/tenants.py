@@ -1,7 +1,14 @@
 from enum import Enum
 from typing import Any
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    PrivateAttr,
+    computed_field,
+    model_validator,
+)
 
 from weaviate.warnings import _Warnings
 
@@ -23,6 +30,50 @@ class _TenantActivistatusServerValues(str, Enum):
         if value == "OFFLOADED" or value == "FROZEN":
             return _TenantActivistatusServerValues.FROZEN
         return _TenantActivistatusServerValues.OTHER
+
+
+class _TenantInputBase(BaseModel):
+    """Base for tenant models that keeps `activityStatus` out of `__init__`.
+
+    Subclasses populate `_activity_status_server` in `model_post_init`;
+    exposing it as a computed field preserves `model_dump()` serialization
+    and attribute access without adding `activityStatus` to the constructor.
+    """
+
+    _activity_status_server: _TenantActivistatusServerValues = PrivateAttr(
+        default=_TenantActivistatusServerValues.HOT
+    )
+
+    @computed_field  # type: ignore[prop-decorator]
+    @property
+    def activityStatus(self) -> _TenantActivistatusServerValues:
+        """Server-side activity status derived from `activity_status`."""
+        return self._activity_status_server
+
+    @model_validator(mode="before")
+    @classmethod
+    def _handle_deprecated_activity_status(cls, data: Any) -> Any:
+        if not isinstance(data, dict) or "activityStatus" not in data:
+            return data
+
+        raw_value = data["activityStatus"]
+        value = raw_value.value if isinstance(raw_value, Enum) else raw_value
+        try:
+            _TenantActivistatusServerValues(value)
+        except (TypeError, ValueError):
+            raise ValueError(
+                f"'activityStatus' must be one of "
+                f"{[status.value for status in _TenantActivistatusServerValues]}; "
+                f"use 'activity_status' instead"
+            ) from None
+
+        _Warnings.deprecated_tenant_activity_status_argument()
+
+        # Preserve historical behaviour where `model_post_init` overwrote
+        # `activityStatus` from `activity_status` (defaulting to ACTIVE/HOT).
+        data = dict(data)
+        del data["activityStatus"]
+        return data
 
 
 class TenantActivityStatus(str, Enum):
@@ -49,7 +100,7 @@ class TenantActivityStatus(str, Enum):
     FROZEN = "FROZEN"
 
 
-class Tenant(BaseModel):
+class Tenant(_TenantInputBase):
     """Tenant class used to describe a tenant in Weaviate.
 
     Attributes:
@@ -63,9 +114,6 @@ class Tenant(BaseModel):
         default=TenantActivityStatus.ACTIVE,
         alias="activity_status",
         exclude=True,
-    )
-    activityStatus: _TenantActivistatusServerValues = Field(
-        init_var=False, default=_TenantActivistatusServerValues.HOT
     )
 
     @property
@@ -90,7 +138,7 @@ class Tenant(BaseModel):
                 _Warnings.deprecated_tenant_type("FROZEN", "OFFLOADED")
             self.activityStatusInternal = TenantActivityStatus.OFFLOADED
         if user_input:
-            self.activityStatus = _TenantActivistatusServerValues.from_string(
+            self._activity_status_server = _TenantActivistatusServerValues.from_string(
                 self.activityStatusInternal.value
             )
 
@@ -138,7 +186,7 @@ class TenantUpdateActivityStatus(str, Enum):
     FROZEN = "FROZEN"
 
 
-class TenantCreate(BaseModel):
+class TenantCreate(_TenantInputBase):
     """Tenant class used to describe a tenant to create in Weaviate.
 
     Attributes:
@@ -153,9 +201,6 @@ class TenantCreate(BaseModel):
         alias="activity_status",
         exclude=True,
     )
-    activityStatus: _TenantActivistatusServerValues = Field(
-        init_var=False, default=_TenantActivistatusServerValues.HOT
-    )
 
     @property
     def activity_status(self) -> TenantCreateActivityStatus:
@@ -169,12 +214,12 @@ class TenantCreate(BaseModel):
         elif self.activityStatusInternal == TenantCreateActivityStatus.COLD:
             _Warnings.deprecated_tenant_type("COLD", "INACTIVE")
             self.activityStatusInternal = TenantCreateActivityStatus.INACTIVE
-        self.activityStatus = _TenantActivistatusServerValues.from_string(
+        self._activity_status_server = _TenantActivistatusServerValues.from_string(
             self.activityStatusInternal.value
         )
 
 
-class TenantUpdate(BaseModel):
+class TenantUpdate(_TenantInputBase):
     """Tenant class used to describe a tenant to create in Weaviate.
 
     Attributes:
@@ -186,9 +231,6 @@ class TenantUpdate(BaseModel):
     name: str
     activityStatusInternal: TenantUpdateActivityStatus = Field(
         default=TenantUpdateActivityStatus.ACTIVE, alias="activity_status", exclude=True
-    )
-    activityStatus: _TenantActivistatusServerValues = Field(
-        init_var=False, default=_TenantActivistatusServerValues.HOT
     )
 
     @property
@@ -206,6 +248,6 @@ class TenantUpdate(BaseModel):
         elif self.activityStatusInternal == TenantUpdateActivityStatus.FROZEN:
             _Warnings.deprecated_tenant_type("FROZEN", "OFFLOADED")
             self.activityStatusInternal = TenantUpdateActivityStatus.OFFLOADED
-        self.activityStatus = _TenantActivistatusServerValues.from_string(
+        self._activity_status_server = _TenantActivistatusServerValues.from_string(
             self.activityStatusInternal.value
         )
