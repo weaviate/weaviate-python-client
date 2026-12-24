@@ -390,10 +390,9 @@ def test_insert_many_error(collection_factory: CollectionFactory) -> None:
     assert len(ret.errors) == 2
     assert 0 in ret.errors and 2 in ret.errors
 
-    assert isinstance(ret.all_responses[0], ErrorObject) and isinstance(
-        ret.all_responses[2], ErrorObject
-    )
-    assert isinstance(ret.all_responses[1], uuid.UUID)
+    assert isinstance(ret.errors[0], ErrorObject)
+    assert isinstance(ret.errors[2], ErrorObject)
+    assert isinstance(ret.uuids[1], uuid.UUID)
 
 
 def test_replace(collection_factory: CollectionFactory) -> None:

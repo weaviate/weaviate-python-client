@@ -122,8 +122,7 @@ class _BatchGRPC(_BaseGRPC):
             connection: The connection to the Weaviate instance.
             objects: A list of `WeaviateObject` containing the data of the objects to be inserted. The class name must be
                 provided for each object, and the UUID is optional. If no UUID is provided, one will be generated for each object.
-                The UUIDs of the inserted objects will be returned in the `uuids` attribute of the returned `_BatchReturn` object.
-                The UUIDs of the objects that failed to be inserted will be returned in the `errors` attribute of the returned `_BatchReturn` object.
+                The result's `uuids` map contains UUIDs for successful inserts, and `errors` contains `ErrorObject` values for failed inserts.
             timeout: The timeout in seconds for the request.
             max_retries: The maximum number of retries in case of a failure.
         """
@@ -140,32 +139,23 @@ class _BatchGRPC(_BaseGRPC):
                 )
 
             elapsed_time = time.time() - start
-            all_responses: List[Union[uuid_package.UUID, ErrorObject]] = cast(
-                List[Union[uuid_package.UUID, ErrorObject]],
-                list(range(len(weaviate_objs))),
-            )
             return_success: Dict[int, uuid_package.UUID] = {}
             return_errors: Dict[int, ErrorObject] = {}
             for idx, weav_obj in enumerate(weaviate_objs):
                 obj = objects[idx]
                 if idx in errors:
-                    error = ErrorObject(
+                    return_errors[obj.index] = ErrorObject(
                         errors[idx],
                         BatchObject._from_internal(obj),
                         original_uuid=obj.uuid,
                     )
-                    return_errors[obj.index] = error
-                    all_responses[idx] = error
                 else:
-                    success = uuid_package.UUID(weav_obj.uuid)
-                    return_success[obj.index] = success
-                    all_responses[idx] = success
+                    return_success[obj.index] = uuid_package.UUID(weav_obj.uuid)
 
             return BatchObjectReturn(
                 uuids=return_success,
                 errors=return_errors,
                 has_errors=len(errors) > 0,
-                _all_responses=all_responses,
                 elapsed_seconds=elapsed_time,
             )
 
