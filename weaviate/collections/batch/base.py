@@ -655,7 +655,6 @@ class _BatchBase:
                     }
                 )
                 response_obj = BatchObjectReturn(
-                    _all_responses=list(errors_obj.values()),
                     elapsed_seconds=time.time() - start,
                     errors=errors_obj,
                     has_errors=True,
@@ -715,11 +714,6 @@ class _BatchBase:
                     },
                     errors=new_errors,
                     has_errors=len(new_errors) > 0,
-                    _all_responses=[
-                        err
-                        for i, err in enumerate(response_obj.all_responses)
-                        if i not in readded_objects
-                    ],
                     elapsed_seconds=response_obj.elapsed_seconds,
                 )
                 if readd_rate_limit:
