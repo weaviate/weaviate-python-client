@@ -51,6 +51,35 @@ def test_generative_parameters_images_parsing(
 
 
 @pytest.mark.parametrize(
+    "provider",
+    [
+        lambda image: GenerativeParameters.grouped_task("whatever", images=[image]),
+        lambda image: GenerativeParameters.single_prompt("whatever", images=[image]),
+        lambda image: GenerativeParameters.grouped_task("whatever", images=image),
+        lambda image: GenerativeParameters.single_prompt("whatever", images=image),
+    ],
+)
+def test_generative_parameters_images_can_be_reused(
+    provider: Union[
+        Callable[[BLOB_INPUT], _GroupedTask],
+        Callable[[BLOB_INPUT], _SinglePrompt],
+    ],
+) -> None:
+    # the same parameters object can be sent with more than one query
+    p = provider(LOGO)
+    expected = _GenerativeConfigRuntimeOptions(images=[LOGO_ENCODED])
+    for _ in range(2):
+        request = p._to_grpc(GenerativeConfig.openai())
+        assert request.queries[0].openai == GenerativeConfig.openai()._to_grpc(expected).openai
+
+    # an open file is read when the parameters are built, not when a query is sent
+    with open(LOGO, "rb") as f:
+        p = provider(f)
+    assert p.images is not None
+    assert list(p.images) == [LOGO_ENCODED]
+
+
+@pytest.mark.parametrize(
     "actual,expected",
     [
         (
