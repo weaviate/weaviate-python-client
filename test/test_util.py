@@ -10,6 +10,7 @@ import pytest
 from test.util import check_error_message
 from weaviate.exceptions import SchemaValidationException
 from weaviate.util import (
+    _capitalize_first_letter,
     _datetime_from_weaviate_str,
     _is_sub_schema,
     generate_uuid5,
@@ -455,3 +456,31 @@ def test_datetime_from_weaviate_str_empty_string_warns() -> None:
 )
 def test_is_weaviate_client_too_old(current_version: str, latest_version: str, too_old: bool):
     assert is_weaviate_client_too_old(current_version, latest_version) is too_old
+
+
+@pytest.mark.parametrize(
+    "input_str,expected",
+    [
+        # Plain collection names
+        ("article", "Article"),
+        ("Article", "Article"),
+        ("myCollection", "MyCollection"),
+        ("MyCollection", "MyCollection"),
+        ("a", "A"),
+        ("", ""),
+        # Wildcard passthrough
+        ("*", "*"),
+        # Namespaced collection: namespace stays lowercase, collection is capitalized
+        ("mynamespace:article", "mynamespace:Article"),
+        ("mynamespace:Article", "mynamespace:Article"),
+        ("mynamespace:myCollection", "mynamespace:MyCollection"),
+        ("ns1:article", "ns1:Article"),
+        # Namespace is already lowercase — must not be touched
+        ("customer1:orders", "customer1:Orders"),
+        ("customer1:Orders", "customer1:Orders"),
+        # Wildcard collection under a namespace
+        ("mynamespace:*", "mynamespace:*"),
+    ],
+)
+def test_capitalize_first_letter(input_str: str, expected: str) -> None:
+    assert _capitalize_first_letter(input_str) == expected

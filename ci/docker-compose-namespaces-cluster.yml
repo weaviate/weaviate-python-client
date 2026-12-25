@@ -1,0 +1,67 @@
+---
+# Three namespaced nodes for home_nodes lists and replication factors above 1.
+# ci/compose.sh starts it only for Weaviate 1.41.1 and later: earlier namespaced
+# nodes refuse REPLICATION_MAXIMUM_FACTOR above 1 at boot.
+x-namespaces-env: &namespaces-env
+  NAMESPACES_ENABLED: "true"
+  # Long enough that tests can act on a namespace in the "deleting" state.
+  NAMESPACE_CLEANUP_INTERVAL: "30s"
+  # A suspend unloads the namespace's shards within this interval.
+  SUSPEND_RECONCILE_INTERVAL: "2s"
+  REPLICATION_MAXIMUM_FACTOR: "3"
+  # Enables the replication API that reports each shard's replicas.
+  REPLICA_MOVEMENT_ENABLED: "true"
+  DISABLE_GRAPHQL: "true"
+  LICENSE_KEY: ${WEAVIATE_LICENSE_KEY:-}
+  AUTHENTICATION_APIKEY_ENABLED: "true"
+  AUTHENTICATION_APIKEY_ALLOWED_KEYS: "admin-key,custom-key"
+  AUTHENTICATION_APIKEY_USERS: "admin-user,custom-user"
+  AUTHENTICATION_ANONYMOUS_ACCESS_ENABLED: "false"
+  AUTHORIZATION_ENABLE_RBAC: "true"
+  AUTHORIZATION_ADMIN_USERS: "admin-user"
+  AUTHENTICATION_DB_USERS_ENABLED: "true"
+  CLUSTER_GOSSIP_BIND_PORT: "7110"
+  CLUSTER_DATA_BIND_PORT: "7111"
+  RAFT_PORT: "8300"
+  RAFT_INTERNAL_RPC_PORT: "8301"
+  RAFT_JOIN: "node1:8300,node2:8300,node3:8300"
+  RAFT_BOOTSTRAP_EXPECT: "3"
+  DISABLE_TELEMETRY: "true"
+  ENABLE_MODULES: ""
+
+services:
+  weaviate-namespaces-node-1:
+    image: semitechnologies/weaviate:${WEAVIATE_VERSION}
+    restart: on-failure:0
+    ports:
+      - "8096:8080"
+      - "50066:50051"
+    environment:
+      <<: *namespaces-env
+      PERSISTENCE_DATA_PATH: "./data-namespaces-node-1"
+      CLUSTER_HOSTNAME: "node1"
+
+  weaviate-namespaces-node-2:
+    image: semitechnologies/weaviate:${WEAVIATE_VERSION}
+    restart: on-failure:0
+    ports:
+      - "8097:8080"
+      - "50067:50051"
+    environment:
+      <<: *namespaces-env
+      PERSISTENCE_DATA_PATH: "./data-namespaces-node-2"
+      CLUSTER_HOSTNAME: "node2"
+      CLUSTER_JOIN: "weaviate-namespaces-node-1:7110"
+
+  weaviate-namespaces-node-3:
+    image: semitechnologies/weaviate:${WEAVIATE_VERSION}
+    restart: on-failure:0
+    ports:
+      - "8098:8080"
+      - "50068:50051"
+    environment:
+      <<: *namespaces-env
+      PERSISTENCE_DATA_PATH: "./data-namespaces-node-3"
+      CLUSTER_HOSTNAME: "node3"
+      CLUSTER_JOIN: "weaviate-namespaces-node-1:7110"
+...

@@ -432,6 +432,8 @@ def generate_uuid5(identifier: Any, namespace: Any = "") -> str:
 def _capitalize_first_letter(string: str) -> str:
     """Capitalize only the first letter of the `string`.
 
+    In a namespace-qualified name (``namespace:collection``) only the collection part is capitalized.
+
     Args:
         string: The string to be capitalized.
 
@@ -440,6 +442,9 @@ def _capitalize_first_letter(string: str) -> str:
     """
     if len(string) == 0:
         return ""
+    if ":" in string:
+        namespace, collection = string.split(":", 1)
+        return namespace + ":" + _capitalize_first_letter(collection)
     if len(string) == 1:
         return string.capitalize()
     return string[0].capitalize() + string[1:]
