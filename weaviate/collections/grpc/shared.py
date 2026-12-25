@@ -615,6 +615,18 @@ class _BaseGRPC:
                 move_away=self.__parse_move(vector.move_away),
                 move_to=self.__parse_move(vector.move_to),
             )
+        elif isinstance(vector, _HybridNearVector) and _is_2d_vector(vector.vector):
+            # a single multi-vector, as in the fast path of `_parse_near_vector`
+            near_vector = base_search_pb2.NearVector(
+                certainty=vector.certainty,
+                distance=vector.distance,
+                vectors=[
+                    base_pb2.Vectors(
+                        vector_bytes=_Pack.multi(vector.vector),
+                        type=base_pb2.Vectors.VECTOR_TYPE_MULTI_FP32,
+                    )
+                ],
+            )
         elif isinstance(vector, _HybridNearVector):
             (
                 vector_for_targets_tmp,
