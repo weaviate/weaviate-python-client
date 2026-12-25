@@ -1,12 +1,13 @@
 from typing import Callable
 
+import numpy as np
 import pytest
 
 from weaviate.classes.query import HybridVector, NearVector, TargetVectors
 from weaviate.collections.classes.grpc import NearVectorInputType, TargetVectorJoinType
 from weaviate.collections.grpc.query import _QueryGRPC
 from weaviate.exceptions import WeaviateInvalidInputError
-from weaviate.proto.v1 import base_search_pb2
+from weaviate.proto.v1 import base_pb2, base_search_pb2
 from weaviate.util import _ServerVersion
 
 
@@ -80,3 +81,27 @@ def test_repeated_target_vector_names_with_multiple_weights(search: Search) -> N
         ("title", 1.0),
         ("title", 2.0),
     ]
+
+
+@pytest.mark.parametrize(
+    "vector",
+    [[[1.0, 0.0], [0.0, 1.0]], np.array([[1.0, 0.0], [0.0, 1.0]])],
+    ids=["list", "numpy"],
+)
+def test_hybrid_near_vector_with_a_multi_vector(vector: NearVectorInputType) -> None:
+    hybrid = (
+        _query()
+        .hybrid(
+            query="example",
+            vector=HybridVector.near_vector(vector, distance=0.5),
+            target_vector="colbert",
+        )
+        .hybrid_search
+    )
+    near_vector = _query().near_vector(near_vector=vector, target_vector="colbert").near_vector
+
+    assert len(hybrid.near_vector.vectors) == 1
+    assert hybrid.near_vector.vectors[0].type == base_pb2.Vectors.VECTOR_TYPE_MULTI_FP32
+    assert list(hybrid.near_vector.vectors) == list(near_vector.vectors)
+    assert hybrid.near_vector.distance == 0.5
+    assert hybrid.targets == near_vector.targets
