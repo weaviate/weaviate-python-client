@@ -490,10 +490,10 @@ class ReferenceToMulti(_WeaviateInput):
     @property
     def uuids_str(self) -> List[str]:
         """Returns the UUIDs as strings."""
-        if isinstance(self.uuids, list):
-            return [str(uid) for uid in self.uuids]
-        else:
+        if isinstance(self.uuids, (str, uuid_package.UUID)):
             return [str(self.uuids)]
+        else:
+            return [str(uid) for uid in self.uuids]
 
 
 class _CrossReference(Generic[Properties, IReferences]):
