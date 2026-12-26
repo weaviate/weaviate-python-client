@@ -2,6 +2,7 @@ import datetime
 import struct
 import time
 import uuid as uuid_package
+from collections.abc import Sequence
 from typing import (
     Any,
     AsyncGenerator,
@@ -10,7 +11,6 @@ from typing import (
     List,
     Mapping,
     Optional,
-    Sequence,
     Union,
     cast,
 )
@@ -276,6 +276,10 @@ class _BatchGRPC(_BaseGRPC):
                 raise WeaviateInvalidInputError(f"Invalid reference: {ref}")
 
         for key, entry in data.items():
+            if not isinstance(entry, (list, str, bytes, bytearray)) and isinstance(entry, Sequence):
+                # Use the typed array fields instead of losing integer precision in Struct.
+                entry = _property_sequence_to_list(entry)
+
             if isinstance(entry, dict):
                 parsed = self.__translate_properties_from_python_to_grpc(entry, {}, nested=True)
                 object_properties.append(
@@ -360,6 +364,14 @@ class _BatchGRPC(_BaseGRPC):
             object_array_properties=object_array_properties,
             empty_list_props=empty_lists,
         )
+
+
+def _property_sequence_to_list(values: Sequence[Any]) -> List[Any]:
+    # List encoding uses the first element to choose the numeric type. Keep (0, 1.5)
+    # on the floating-point path even when the first value is an integer.
+    if values and isinstance(values[0], int) and any(isinstance(v, float) for v in values):
+        return [float(v) for v in values]
+    return list(values)
 
 
 def _validate_props(props: Dict[str, Any], nested: bool = False) -> None:
