@@ -1,18 +1,73 @@
 Changelog
 =========
 
+Version 4.25.1
+--------------
+This patch version includes:
+    - Release the ``weaviate-client-web`` package together with ``weaviate-client``, in the same version. It lets the async client run in the browser under Pyodide, for example in marimo notebooks, by sending gRPC over grpc-web and REST over the browser's ``fetch``. Install ``weaviate-client-web`` to use it; it also installs the matching ``weaviate-client``
+
+Version 4.25.0
+--------------
+This minor version includes:
+    - Support for Weaviate 1.41:
+        - Set ``user_expires_at`` in ``client.users.db.create()`` to expire a DB user's access. Use ``client.users.db.update_user_expiration()`` to change the expiration or clear it with ``None``. Expiration requires a Weaviate license key on the server
+        - Set ``rescore_factor`` when creating or updating PQ, BQ, SQ and RQ quantizers. PQ also accepts ``rescore_limit``. Both settings are available when reading the collection configuration
+        - Add ``Configure.Reranker.typesafeai()`` and ``Configure.Reranker.openai()`` to rerank objects by the probability that they satisfy the query condition
+    - Add ``client.cluster.replications.generate_scale_plan()`` to preview and edit per-shard replica changes before submitting them with ``apply_scale_plan()``. Replica movement must be enabled on the server
+    - Remove support for Weaviate versions < 1.32.0. Connecting to an older server now raises ``WeaviateStartUpError`` even with ``skip_init_checks=True``. Please update your Weaviate instances
+    - Support ``protobuf`` 7 and raise the ``grpcio`` upper bound from ``<1.80.0`` to ``<2.0.0``
+    - Remove support for Python 3.10, which reached its end of life in October 2026. The client now requires Python 3.11 or newer
+    - Support Python 3.15
+    - Remove the legacy GraphQL aggregation path together with the ``weaviate.gql`` and ``weaviate.error_msgs`` modules, ``weaviate.util.is_weaviate_too_old`` and ``weaviate.util.MINIMUM_NO_WARNING_VERSION``, and the ``weaviate.AdditionalProperties`` and ``weaviate.LinkTo`` attributes (which already pointed at names that did not exist). Aggregations always use gRPC now. ``client.graphql_raw_query()`` is unchanged
+    - Remove the deprecated ``palm()``, ``text2vec_palm()`` and ``multi2vec_palm()`` configuration methods. Use the corresponding Google factories instead. Google vectorizers now write ``text2vec-google`` and ``multi2vec-google``; the client can still read the old PaLM names
+    - Add ``WeaviateGenerativeQueryError`` for gRPC search errors on generative requests. Existing ``WeaviateQueryError`` handlers still catch it
+    - Minor bug fixes and improvements:
+        - Honor the connection's proxy and ``trust_env`` settings for OIDC requests and stop leaking sessions when refreshing client-credentials tokens
+        - Preserve the user type when revoking roles so a DB user and an OIDC user with the same ID can be managed independently
+        - Return ``None`` instead of a year-one timestamp for unset DB user creation times and unset backup or export completion times
+        - Accept non-list sequences such as tuples as filter values, and preserve single-component array and tensor vectors as lists instead of converting them to scalars
+        - Request top occurrences in text aggregations when ``top_occurrences_value=True``, even if occurrence counts were not requested
+        - Stop leaving references queued behind a failed object in streaming batches
+        - Warn when a property sets ``skip_vectorization`` with ``vector_config``, where it has no effect. Use the vector's ``source_properties`` instead
+        - Include the existing data path in embedded startup timeout errors when reusing data created on another HTTP port may be the cause
+
+Version 4.24.1
+--------------
+This patch version includes:
+    - Deprecate ``client.graphql_raw_query()`` (Dep031), which will be removed in a release after May 1, 2027, when Weaviate retires the GraphQL API. Use the collection query methods or the REST Search API instead
+    - Bump the default embedded Weaviate version from 1.39.7 to 1.40.2
+    - Minor bug fixes and improvements:
+        - Fix ``ReplicateOperationStatus.errors`` holding the server's raw error objects instead of message strings
+        - Fix an exhausted ``collection.iterator()`` sending another request, and possibly yielding newly added objects, when advanced again; it now keeps raising ``StopIteration`` until restarted with ``iter()``, and likewise for the async iterator
+        - Fix embedded Weaviate reusing the cached binary of one custom download URL for a different URL
+
 Version 4.24.0
 --------------
 This minor version includes:
-    - Public names for the collection configuration types, so a helper that passes one around no longer has to import a private class:
-        - Every non-deprecated type accepted by ``collections.create()`` and ``collections.config.update()`` now has a public name exported from ``weaviate.classes.config``, among them ``VectorConfigCreate``, ``VectorConfigUpdate``, ``InvertedIndexConfigCreate``, ``ReplicationConfigUpdate``, ``ObjectTTLConfigCreate``, ``GenerativeProvider`` and ``RerankerProvider``
-        - The types behind the deprecated ``vectorizer_config`` argument and the ``Configure.NamedVectors`` factories are deliberately left private, so that the signatures keep pointing at ``vector_config`` and ``Configure.Vectors``
-        - Both halves of the vector index families are exported: ``VectorIndexConfigCreate`` with ``VectorIndexConfigHNSWCreate``, ``VectorIndexConfigFlatCreate``, ``VectorIndexConfigDynamicCreate``, ``VectorIndexConfigHFreshCreate`` and ``VectorIndexConfigSkipCreate``, and ``VectorIndexConfigUpdate`` with the matching ``Update`` variants
-        - The public name is now the class itself rather than an alias to it, so error messages, ``repr`` output, IDE hovers and the API reference show the public name
-        - Query and generative-query methods annotate ``boost`` with the public ``BoostReturn`` instead of ``_Boost``
-    - Backwards compatibility:
-        - Every ``_``-prefixed spelling is still importable from the module that defines it, and is the same object as its public counterpart, so ``isinstance`` checks and existing imports of it are unaffected
-        - A private spelling that was only ever reachable through a module that happened to import it — the executor modules, and a few of the ``config_*`` modules — is no longer reachable there. Import configuration types from ``weaviate.classes.config``, or from ``weaviate.collections.classes.config``
+    - Pyodide/WebAssembly support for the async client, so it runs in browser Python environments such as marimo notebooks:
+        - gRPC is routed over Weaviate's native ``/v1/grpc-web`` endpoint (server 1.38.3+) and REST over the browser's ``fetch``; install with the new ``grpc-web`` extra, which pulls in the ``weaviate-client-web`` companion package under Emscripten and is a no-op elsewhere
+        - Under Emscripten the async connection helpers route gRPC to the REST endpoint themselves, discarding a differing gRPC endpoint with a warning; the sync client, ``batch.stream()`` and embedded Weaviate raise immediately, since threads, bidirectional streaming and subprocesses are unavailable there
+    - Add ``include_roles`` and ``include_users`` to ``backup.create()`` (Weaviate 1.40+), with wildcard support; omitting them keeps backing up all roles and users
+    - Add ``collection.config.delete_vector_index()`` to drop a named vector's index — destructive, irreversible and applied asynchronously (the endpoint is experimental and may be disabled server-side)
+    - Add ``Configure.Generative.meta()`` and ``GenerativeConfig.meta()`` for the new ``generative-meta`` module
+    - Add the ``PATHSEER`` filter strategy (Weaviate 1.40+) to ``VectorFilterStrategy``, so reading a collection configured with it no longer raises
+    - Add ``Actions.Backups.READ`` and ``Permissions.backup(read=True)`` for the collection-scoped ``read_backups`` RBAC action (Weaviate 1.39+)
+    - ``wait_for_vector_indexing`` now waits on the per-node shard statuses reported by newer servers; ``ShardTypes`` gains ``LOADING``, ``LAZY_LOADING``, ``SHUTDOWN``, ``UNAVAILABLE`` and ``RECOVERING``
+    - Public names for every non-deprecated collection configuration type accepted by ``collections.create()`` and ``collections.config.update()``, exported from ``weaviate.classes.config`` — among them ``VectorConfigCreate``, ``InvertedIndexConfigUpdate``, ``ObjectTTLConfigCreate``, ``GenerativeProvider`` and the ``VectorIndexConfig*Create``/``Update`` families:
+        - Every ``_``-prefixed spelling remains importable from the module that defines it and is the same object, so existing imports and ``isinstance`` checks are unaffected; the types behind the deprecated ``vectorizer_config`` argument and ``Configure.NamedVectors`` stay private
+    - Deprecate the ``async_enabled`` argument of ``Configure.replication`` / ``Reconfigure.replication`` (Dep030): Weaviate 1.38+ removed the field and silently drops it
+    - Bump the default embedded Weaviate version from 1.30.5 to 1.39.7, and verify that every port embedded Weaviate needs is free before starting it
+    - Trust certifi's CA bundle on gRPC channels, the same roots httpx already uses for REST; a roots file set via ``GRPC_DEFAULT_SSL_ROOTS_FILE_PATH`` still takes precedence
+    - Minor bug fixes and improvements:
+        - Fix ``close()`` not stopping the OIDC token refresher and a reconnect leaving two refreshers running; the async client now refreshes in an asyncio task instead of a thread, and any refresh error is retried instead of silently ending the refresh
+        - Fix near-vector and hybrid queries silently retargeting when the vector dictionary's keys differ from ``target_vector``; mismatched names now raise ``WeaviateInvalidInputError``
+        - Fix ``roles.has_permissions()`` returning ``True`` for permissions the role does not hold
+        - Fix object TTL updates being written under the wrong schema key and dropping existing TTL fields, and an omitted ``ttl_offset`` being sent as an explicit zero
+        - Fix multi-vector settings being lost by ``CollectionConfig.to_dict()``, so an exported collection could not be recreated with ``create_from_dict()``
+        - Fix ``config.get()`` always returning ``multi_vector=None`` for HFresh vector indexes
+        - Fix an ``IndexError`` when the server returns an empty date string; the value now deserializes to ``None`` with a warning
+        - Fix ``import weaviate`` failing on Python 3.15
+        - Require ``authlib>=1.7.1`` and drop the client-side filter for its removed ``jose`` deprecation warning
 
 Version 4.23.1
 --------------

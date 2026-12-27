@@ -80,15 +80,6 @@ class _Warnings:
         )
 
     @staticmethod
-    def weaviate_too_old_vs_latest(server_version: str) -> None:
-        warnings.warn(
-            message=f"""Dep004: You are connected to Weaviate {server_version}.
-            Consider upgrading to the latest version. See https://www.weaviate.io/developers/weaviate for details.""",
-            category=DeprecationWarning,
-            stacklevel=1,
-        )
-
-    @staticmethod
     def weaviate_client_too_old_vs_latest(client_version: str, latest_version: str) -> None:
         warnings.warn(
             message=f"""Dep005: You are using weaviate-client version {client_version}. The latest version is {latest_version}.
@@ -104,30 +95,6 @@ class _Warnings:
             f"Import {name} from its module: weaviate.{loc}",
             DeprecationWarning,
             stacklevel=2,  # don't increase stacklevel, as this otherwise writes the auth-secrets into the log
-        )
-
-    @staticmethod
-    def palm_to_google_t2v() -> None:
-        warnings.warn(
-            "Dep011: text2vec-palm is deprecated and will be removed in Q2 25. Use text2vec-google instead.",
-            DeprecationWarning,
-            stacklevel=1,
-        )
-
-    @staticmethod
-    def palm_to_google_m2v() -> None:
-        warnings.warn(
-            "Dep012: multi2vec-palm is deprecated and will be removed in Q2 25. Use multi2vec-google instead.",
-            DeprecationWarning,
-            stacklevel=1,
-        )
-
-    @staticmethod
-    def palm_to_google_gen() -> None:
-        warnings.warn(
-            "Dep013: generative.palm is deprecated and will be removed in Q2 25. Use generative.google instead.",
-            DeprecationWarning,
-            stacklevel=1,
         )
 
     @staticmethod
@@ -169,6 +136,14 @@ class _Warnings:
     def deprecated_tenant_type(old: str, new: str) -> None:
         warnings.warn(
             message=f"""Dep021: The tenant status {old} is deprecated and will be removed by Q1 2025. Please use {new} instead.""",
+            category=DeprecationWarning,
+            stacklevel=1,
+        )
+
+    @staticmethod
+    def deprecated_tenant_activity_status_argument() -> None:
+        warnings.warn(
+            message="""Dep034: The `activityStatus` argument is deprecated, has no effect, and will be removed in a future release. Please use `activity_status` instead.""",
             category=DeprecationWarning,
             stacklevel=1,
         )
@@ -274,6 +249,16 @@ class _Warnings:
         )
 
     @staticmethod
+    def graphql_raw_query_deprecated() -> None:
+        warnings.warn(
+            message="""Dep031: graphql_raw_query() is deprecated and will be removed from the client in a release after May 1, 2027, when Weaviate retires the GraphQL API.
+            Use the collection query methods or the REST Search API instead.
+            See https://docs.weaviate.io/weaviate/api/graphql/migration for how to migrate.""",
+            category=DeprecationWarning,
+            stacklevel=1,
+        )
+
+    @staticmethod
     def datetime_insertion_with_no_specified_timezone(date: datetime) -> None:
         warnings.warn(
             message=f"""Con002: You are using the datetime object {date} without a timezone. The timezone will be set to UTC.
@@ -301,6 +286,25 @@ class _Warnings:
             date value, as an unset property is returned as null and never reaches this path.
             None will be returned.""",
             category=UserWarning,
+            stacklevel=1,
+        )
+
+    @staticmethod
+    def skip_vectorization_ignored_with_vector_config(property_name: str) -> None:
+        warnings.warn(
+            message=f"""Dep032: `skip_vectorization` on property "{property_name}" has no effect when the collection is
+            created with `vector_config`. Use `source_properties` on the vector to choose which properties are vectorized.""",
+            category=DeprecationWarning,
+            stacklevel=1,
+        )
+
+    @staticmethod
+    def backup_permission_without_principals() -> None:
+        warnings.warn(
+            message="""Dep033: You are using `Permissions.backup()` with `collection` but without `user` and `role`, which is deprecated.
+            Weaviate currently applies such a permission to every user and every role as well. From v4.29.0 of the client it will apply to the collections only.
+            To keep the current behaviour, pass `user="*", role="*"`. To apply it to the collections only, pass `user=[], role=[]`.""",
+            category=DeprecationWarning,
             stacklevel=1,
         )
 
@@ -354,6 +358,19 @@ class _Warnings:
         warnings.warn(
             message="""Con005: Could not retrieve the maximum GRPC message size from the weaviate server. Using the default
             value of 10mb. If you need a larger message size, please update weaviate.""",
+            category=UserWarning,
+            stacklevel=1,
+        )
+
+    @staticmethod
+    def grpc_endpoint_forced_to_grpc_web(requested: str, effective: str) -> None:
+        warnings.warn(
+            message=f"""Con006: The gRPC endpoint you gave ({requested}) was overridden with {effective}.
+
+            Under WebAssembly/Pyodide there is no socket and no grpcio wheel, so native gRPC cannot be used at all;
+            gRPC runs over grpc-web on the REST listener, which is the endpoint above. Pass gRPC arguments matching
+            the HTTP ones to silence this warning. A grpc-web transcoder on a separate endpoint is not reachable
+            through these helpers - build weaviate.connect.ConnectionParams yourself if you need one.""",
             category=UserWarning,
             stacklevel=1,
         )

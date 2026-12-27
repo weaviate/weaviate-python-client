@@ -1,8 +1,15 @@
-from typing import Any, Dict
+from typing import Any, Dict, Optional
 
 import pytest
 
-from weaviate.collections.classes.config import VectorIndexType, _VectorIndexConfigNone
+from weaviate.collections.classes.config import (
+    Rerankers,
+    VectorIndexType,
+    _MultiVectorConfig,
+    _MuveraConfig,
+    _VectorIndexConfigHFresh,
+    _VectorIndexConfigNone,
+)
 from weaviate.exceptions import SchemaValidationError
 from weaviate.collections.classes.config_methods import (
     _collection_config_from_json,
@@ -81,6 +88,110 @@ def test_collection_config_from_json_with_dropped_vector_index() -> None:
     assert as_dict["vectorConfig"]["dropped"]["vectorIndexType"] == VectorIndexType.NONE.value
     assert "vectorIndexConfig" not in as_dict["vectorConfig"]["dropped"]
     assert as_dict["vectorConfig"]["kept"]["vectorIndexType"] == VectorIndexType.HNSW.value
+
+
+@pytest.mark.parametrize(
+    "multivector",
+    [
+        {"enabled": True, "aggregation": "maxSim"},
+        {
+            "enabled": True,
+            "aggregation": "maxSim",
+            "muvera": {"enabled": True, "ksim": 4, "dprojections": 16, "repetitions": 10},
+        },
+    ],
+)
+def test_collection_config_to_dict_keeps_multivector(multivector: Dict[str, Any]) -> None:
+    """A multi-vector index must round-trip in the shape the server accepts, or it is recreated as a regular index."""
+    schema = _schema_with_vector_config(
+        {
+            "colbert": {
+                "vectorizer": {"none": {}},
+                "vectorIndexType": "hnsw",
+                "vectorIndexConfig": {**HNSW_CONFIG, "multivector": multivector},
+            },
+            "regular": {
+                "vectorizer": {"none": {}},
+                "vectorIndexType": "hnsw",
+                "vectorIndexConfig": HNSW_CONFIG,
+            },
+        }
+    )
+
+    as_dict = _collection_config_from_json(schema).to_dict()
+
+    assert as_dict["vectorConfig"]["colbert"]["vectorIndexConfig"]["multivector"] == multivector
+    assert "multiVector" not in as_dict["vectorConfig"]["colbert"]["vectorIndexConfig"]
+    assert "multivector" not in as_dict["vectorConfig"]["regular"]["vectorIndexConfig"]
+
+
+HFRESH_CONFIG = {
+    "distance": "cosine",
+    "maxPostingSizeKB": 48,
+    "replicas": 4,
+    "searchProbe": 256,
+    "rq": {"enabled": True, "bits": 1, "rescoreLimit": 350, "trainingLimit": 0},
+}
+
+
+@pytest.mark.parametrize(
+    "multivector,expected",
+    [
+        (
+            {
+                "enabled": True,
+                "aggregation": "",
+                "muvera": {"enabled": True, "ksim": 4, "dprojections": 16, "repetitions": 10},
+            },
+            _MultiVectorConfig(
+                aggregation="",
+                encoding=_MuveraConfig(enabled=True, ksim=4, dprojections=16, repetitions=10),
+            ),
+        ),
+        (
+            {
+                "enabled": True,
+                "aggregation": "",
+                "muvera": {"enabled": False, "ksim": 4, "dprojections": 16, "repetitions": 10},
+            },
+            _MultiVectorConfig(aggregation="", encoding=None),
+        ),
+        (
+            {
+                "enabled": False,
+                "aggregation": "",
+                "muvera": {"enabled": False, "ksim": 4, "dprojections": 16, "repetitions": 10},
+            },
+            None,
+        ),
+        # servers before 1.40 omit the multivector block for HFresh
+        (None, None),
+    ],
+)
+def test_collection_config_from_json_hfresh_multi_vector(
+    multivector: Optional[Dict[str, Any]], expected: Optional[_MultiVectorConfig]
+) -> None:
+    index_config = dict(HFRESH_CONFIG)
+    if multivector is not None:
+        index_config["multivector"] = multivector
+    schema = _schema_with_vector_config(
+        {
+            "mv": {
+                "vectorizer": {"none": {}},
+                "vectorIndexType": "hfresh",
+                "vectorIndexConfig": index_config,
+            }
+        }
+    )
+
+    config = _collection_config_from_json(schema)
+
+    assert config.vector_config is not None
+    vic = config.vector_config["mv"].vector_index_config
+    assert isinstance(vic, _VectorIndexConfigHFresh)
+    assert vic.multi_vector == expected
+    assert vic.max_posting_size_kb == 48
+    assert vic.search_probe == 256
 
 
 def test_collection_config_from_json_missing_vector_index_config_raises() -> None:
@@ -397,3 +508,52 @@ def test_collection_config_stopword_presets_absent() -> None:
     schema = _full_schema("TestNoStopwordPresets")
     full = _collection_config_from_json(schema)
     assert full.inverted_index_config.stopword_presets is None
+
+
+@pytest.mark.parametrize("rescore_factor", [None, -1, 2.5])
+def test_collection_config_from_json_quantizer_rescore_factor(
+    rescore_factor: Optional[float],
+) -> None:
+    index_config = dict(HFRESH_CONFIG)
+    if rescore_factor is not None:
+        index_config["rq"] = {**HFRESH_CONFIG["rq"], "rescoreFactor": rescore_factor}
+    schema = _schema_with_vector_config(
+        {
+            "vec": {
+                "vectorizer": {"none": {}},
+                "vectorIndexType": "hfresh",
+                "vectorIndexConfig": index_config,
+            }
+        }
+    )
+
+    config = _collection_config_from_json(schema)
+
+    assert config.vector_config is not None
+    quantizer = config.vector_config["vec"].vector_index_config.quantizer
+    assert quantizer is not None
+    assert quantizer.rescore_limit == 350
+    assert quantizer.rescore_factor == rescore_factor
+
+
+@pytest.mark.parametrize(
+    "parser", [_collection_config_from_json, _collection_config_simple_from_json]
+)
+@pytest.mark.parametrize(
+    "module,expected,model",
+    [
+        ("reranker-typesafeai", Rerankers.TYPESAFEAI, "jev-latest"),
+        ("reranker-openai", Rerankers.OPENAI, "gpt-6-luna"),
+    ],
+)
+def test_collection_config_from_json_with_decision_rerankers(
+    parser: Any, module: str, expected: Rerankers, model: str
+) -> None:
+    """The typesafeai and openai reranker modules parse to their `Rerankers` member and keep the model."""
+    schema = _full_schema("TestDecisionRerankers")
+    schema["moduleConfig"] = {module: {"model": model}}
+
+    parsed = parser(schema)
+
+    assert parsed.reranker_config.reranker is expected
+    assert parsed.reranker_config.model == {"model": model}

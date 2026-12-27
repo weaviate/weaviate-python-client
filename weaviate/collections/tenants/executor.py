@@ -1,6 +1,6 @@
 import asyncio
 from math import ceil
-from typing import Any, Dict, Generic, List, Optional, Sequence, Union
+from typing import Dict, Generic, List, Optional, Sequence, Union
 
 from httpx import Response
 
@@ -148,28 +148,6 @@ class _TenantsExecutor(Generic[ConnectionType]):
             ),
         )
 
-    def __get_with_rest(
-        self,
-    ) -> executor.Result[Dict[str, TenantOutputType]]:
-        path = "/schema/" + self._name + "/tenants"
-
-        def resp(res: Response) -> Dict[str, TenantOutputType]:
-            tenant_resp: List[Dict[str, Any]] = res.json()
-            for tenant in tenant_resp:
-                tenant["activityStatusInternal"] = tenant["activityStatus"]
-                del tenant["activityStatus"]
-            return {tenant["name"]: TenantOutput(**tenant) for tenant in tenant_resp}
-
-        return executor.execute(
-            response_callback=resp,
-            method=self._connection.get,
-            path=path,
-            error_msg=f"Could not get collection tenants for {self._name}",
-            status_codes=_ExpectedStatusCodes(
-                ok_in=200, error=f"Get collection tenants for {self._name}"
-            ),
-        )
-
     def __get_with_grpc(
         self, *, tenants: Optional[Sequence[TenantInputType]] = None
     ) -> executor.Result[Dict[str, TenantOutputType]]:
@@ -261,7 +239,7 @@ class _TenantsExecutor(Generic[ConnectionType]):
             ]
 
     def get(self) -> executor.Result[Dict[str, TenantOutputType]]:
-        """Return all tenants currently associated with this collection in Weaviate.
+        """Return all tenants in this collection that the caller has permission to read.
 
         The collection must have been created with multi-tenancy enabled.
 
@@ -269,36 +247,25 @@ class _TenantsExecutor(Generic[ConnectionType]):
             weaviate.exceptions.WeaviateConnectionError: If the network connection to Weaviate fails.
             weaviate.exceptions.UnexpectedStatusCodeError: If Weaviate reports a non-OK status.
         """
-
-        def resp(res: Dict[str, TenantOutputType]) -> Dict[str, TenantOutputType]:
-            return res
-
-        return executor.execute(
-            response_callback=resp,
-            method=(
-                self.__get_with_grpc
-                if self._connection._weaviate_version.supports_tenants_get_grpc
-                else self.__get_with_rest
-            ),
-        )
+        return self.__get_with_grpc()
 
     def get_by_names(
         self, tenants: Sequence[TenantInputType]
     ) -> executor.Result[Dict[str, TenantOutputType]]:
-        """Return named tenants currently associated with this collection in Weaviate.
+        """Return the requested tenants that the caller has permission to read.
 
-        If the tenant does not exist, it will not be included in the response.
-        If no names are provided, all tenants will be returned.
+        A missing key can mean that the tenant does not exist or that the caller lacks
+        permission to read it. Use `get_by_name()` to handle a permission denial separately.
+        To list all visible tenants, use `get()` instead of passing an empty sequence.
         The collection must have been created with multi-tenancy enabled.
 
         Args:
-            tenants: Sequence of tenant names of wvc.tenants.Tenant objects to retrieve. To retrieve all tenants, use the `get` method.
+            tenants: One or more tenant names or `Tenant` objects to retrieve.
 
         Raises:
             weaviate.exceptions.WeaviateConnectionError: If the network connection to Weaviate fails.
             weaviate.exceptions.UnexpectedStatusCodeError: If Weaviate reports a non-OK status.
         """
-        self._connection._weaviate_version.check_is_at_least_1_25_0("The 'get_by_names' method")
         if self._validate_arguments:
             _validate_input(
                 _ValidateArgument(
@@ -312,7 +279,8 @@ class _TenantsExecutor(Generic[ConnectionType]):
     def get_by_name(self, tenant: TenantInputType) -> executor.Result[Optional[TenantOutputType]]:
         """Return a specific tenant associated with this collection in Weaviate.
 
-        If the tenant does not exist, `None` will be returned.
+        Returns `None` if Weaviate responds with HTTP 404. A permission denial does not
+        indicate whether the tenant exists.
 
         The collection must have been created with multi-tenancy enabled.
 
@@ -320,30 +288,18 @@ class _TenantsExecutor(Generic[ConnectionType]):
             tenant: The tenant to retrieve.
 
         Raises:
+            weaviate.exceptions.InsufficientPermissionsError: If Weaviate denies access (HTTP 403).
             weaviate.exceptions.WeaviateConnectionError: If the network connection to Weaviate fails.
             weaviate.exceptions.UnexpectedStatusCodeError: If Weaviate reports a non-OK status.
         """
-        self._connection._weaviate_version.check_is_at_least_1_25_0("The 'get_by_name' method")
         if self._validate_arguments:
             _validate_input(
                 _ValidateArgument(expected=[Union[str, Tenant]], name="tenant", value=tenant)
             )
         tenant_name = tenant.name if isinstance(tenant, Tenant) else tenant
-        if self._connection._weaviate_version.is_lower_than(1, 28, 0):
-            # For Weaviate versions < 1.28.0, we need to use the gRPC API
-            # such versions don't have RBAC so the filtering issue doesn't exist therein
-            def resp_grpc(res: Dict[str, TenantOutputType]) -> Optional[TenantOutputType]:
-                return res.get(tenant_name)
 
-            return executor.execute(
-                response_callback=resp_grpc,
-                method=self.__get_with_grpc,
-                tenants=[tenant_name],
-            )
-
-        # For Weaviate versions >= 1.28.0, we need to use the REST API
-        # as the gRPC API filters out tenants that are not accessible to the user
-        # due to RBAC requirements
+        # Use REST rather than gRPC, as the gRPC API filters out tenants that the user
+        # cannot access due to RBAC
         def resp_rest(res: Response) -> Optional[TenantOutputType]:
             if res.status_code == 404:
                 return None
@@ -446,7 +402,6 @@ class _TenantsExecutor(Generic[ConnectionType]):
             weaviate.exceptions.WeaviateConnectionError: If the network connection to Weaviate fails.
             weaviate.exceptions.UnexpectedStatusCodeError: If Weaviate reports a non-OK status.
         """
-        self._connection._weaviate_version.check_is_at_least_1_25_0("The 'exists' method")
         if self._validate_arguments:
             _validate_input(
                 _ValidateArgument(

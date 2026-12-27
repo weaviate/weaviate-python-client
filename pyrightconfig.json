@@ -1,6 +1,6 @@
 {
   "include": [
-    "weaviate", "integration"
+    "weaviate", "integration", "packages/web/src"
   ],
 
   "exclude": [
@@ -8,6 +8,9 @@
   ],
 
   "stubPath": ".",
+
+  "venvPath": ".",
+  "venv": ".venv",
 
   "reportUnusedVariable": true,
   "reportMissingTypeStubs": false,

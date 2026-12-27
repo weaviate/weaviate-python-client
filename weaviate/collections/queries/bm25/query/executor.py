@@ -325,7 +325,7 @@ class _BM25QueryExecutor(
         Args:
             query: The keyword-based query to search for, REQUIRED. If None, a normal search will be performed.
             query_properties: The properties to search in. If not specified, all properties are searched.
-            limit: The maximum number of results to return. If not specified, the default limit specified by the server is returned.
+            limit: The maximum number of results to return. If not specified or set to `0`, the server's default limit is used.
             offset: The offset to start from. If not specified, the retrieval begins from the first object in the server.
             auto_limit: The maximum number of [autocut](https://weaviate.io/developers/weaviate/api/graphql/additional-operators#autocut) results to return. If not specified, no limit is applied.
             filters: The filters to apply to the search.
@@ -347,7 +347,6 @@ class _BM25QueryExecutor(
 
         Raises:
             weaviate.exceptions.WeaviateQueryError: If the network connection to Weaviate fails.
-            weaviate.exceptions.WeaviateNotImplementedError: If a group by is provided and the Weaviate server version is lower than 1.25.0.
         """
 
         def resp(

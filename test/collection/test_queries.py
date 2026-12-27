@@ -98,6 +98,8 @@ async def test_bad_query_inputs(connection: ConnectionV4) -> None:
     await _test_query(lambda: query.fetch_objects(filters="wrong"))
     await _test_query(lambda: query.fetch_objects(sort="wrong"))
     await _test_query(lambda: query.fetch_objects(include_vector=42))
+    with pytest.raises(WeaviateInvalidInputError, match="include_vector"):
+        await query.fetch_objects(include_vector=("bringYourOwn", 123))
     await _test_query(lambda: query.fetch_objects(return_metadata=42))
     await _test_query(lambda: query.fetch_objects(return_properties=42))
     await _test_query(lambda: query.fetch_objects(return_references="wrong"))

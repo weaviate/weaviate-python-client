@@ -1,4 +1,5 @@
-from typing import List, Union
+import warnings
+from typing import Any, List, Union
 
 import pytest
 from pydantic import ValidationError
@@ -348,22 +349,11 @@ TEST_CONFIG_WITH_VECTORIZER_PARAMETERS = [
         },
     ),
     (
-        Configure.Vectorizer.text2vec_palm(
-            project_id="project",
-        ),
-        {
-            "text2vec-palm": {
-                "projectId": "project",
-                "vectorizeClassName": True,
-            }
-        },
-    ),
-    (
         Configure.Vectorizer.text2vec_google(
             project_id="project",
         ),
         {
-            "text2vec-palm": {
+            "text2vec-google": {
                 "projectId": "project",
                 "vectorizeClassName": True,
             }
@@ -372,25 +362,9 @@ TEST_CONFIG_WITH_VECTORIZER_PARAMETERS = [
     (
         Configure.Vectorizer.text2vec_google_aistudio(),
         {
-            "text2vec-palm": {
+            "text2vec-google": {
                 "apiEndpoint": "generativelanguage.googleapis.com",
                 "vectorizeClassName": True,
-            }
-        },
-    ),
-    (
-        Configure.Vectorizer.text2vec_palm(
-            project_id="project",
-            api_endpoint="api.google.com",
-            model_id="model",
-            vectorize_collection_name=False,
-        ),
-        {
-            "text2vec-palm": {
-                "projectId": "project",
-                "apiEndpoint": "api.google.com",
-                "modelId": "model",
-                "vectorizeClassName": False,
             }
         },
     ),
@@ -402,7 +376,7 @@ TEST_CONFIG_WITH_VECTORIZER_PARAMETERS = [
             vectorize_collection_name=False,
         ),
         {
-            "text2vec-palm": {
+            "text2vec-google": {
                 "projectId": "project",
                 "apiEndpoint": "api.google.com",
                 "modelId": "model",
@@ -547,26 +521,6 @@ TEST_CONFIG_WITH_VECTORIZER_PARAMETERS = [
         },
     ),
     (
-        Configure.Vectorizer.multi2vec_palm(
-            image_fields=["image"],
-            text_fields=["text"],
-            video_fields=["video"],
-            project_id="project",
-            video_interval_seconds=1,
-            location="us-central1",
-        ),
-        {
-            "multi2vec-palm": {
-                "imageFields": ["image"],
-                "textFields": ["text"],
-                "videoFields": ["video"],
-                "projectId": "project",
-                "location": "us-central1",
-                "videoIntervalSeconds": 1,
-            }
-        },
-    ),
-    (
         Configure.Vectorizer.multi2vec_google(
             image_fields=["image"],
             text_fields=["text"],
@@ -576,7 +530,7 @@ TEST_CONFIG_WITH_VECTORIZER_PARAMETERS = [
             location="us-central1",
         ),
         {
-            "multi2vec-palm": {
+            "multi2vec-google": {
                 "imageFields": ["image"],
                 "textFields": ["text"],
                 "videoFields": ["video"],
@@ -595,7 +549,7 @@ TEST_CONFIG_WITH_VECTORIZER_PARAMETERS = [
             location="us-central1",
         ),
         {
-            "multi2vec-palm": {
+            "multi2vec-google": {
                 "imageFields": ["image"],
                 "textFields": ["text"],
                 "videoFields": ["video"],
@@ -613,7 +567,7 @@ TEST_CONFIG_WITH_VECTORIZER_PARAMETERS = [
             location="us-central1",
         ),
         {
-            "multi2vec-palm": {
+            "multi2vec-google": {
                 "imageFields": ["image"],
                 "textFields": ["text"],
                 "videoFields": ["video"],
@@ -632,7 +586,7 @@ TEST_CONFIG_WITH_VECTORIZER_PARAMETERS = [
             vectorize_collection_name=False,
         ),
         {
-            "multi2vec-palm": {
+            "multi2vec-google": {
                 "imageFields": ["image"],
                 "textFields": ["text"],
                 "videoFields": ["video"],
@@ -874,6 +828,45 @@ def test_config_with_vectorizer_and_properties(
     }
 
 
+def test_config_with_vector_config_warns_on_skip_vectorization() -> None:
+    """With `vector_config` the flag is not sent, so setting it must warn (Dep032)."""
+    config = _CollectionConfigCreate(
+        name="test",
+        properties=[Property(name="text", data_type=DataType.TEXT, skip_vectorization=True)],
+        vector_config=Configure.Vectors.text2vec_transformers(),
+    )
+    with pytest.warns(DeprecationWarning, match="Dep032"):
+        config._to_dict()
+
+
+@pytest.mark.parametrize(
+    "kwargs",
+    [
+        # flag not set at all
+        {
+            "properties": [Property(name="text", data_type=DataType.TEXT)],
+            "vector_config": Configure.Vectors.text2vec_transformers(),
+        },
+        # legacy path maps the flag, so it does take effect
+        {
+            "properties": [Property(name="text", data_type=DataType.TEXT, skip_vectorization=True)],
+            "vectorizer_config": Configure.Vectorizer.text2vec_transformers(),
+        },
+        # nothing is vectorized, so the flag is moot
+        {
+            "properties": [Property(name="text", data_type=DataType.TEXT, skip_vectorization=True)],
+            "vector_config": Configure.Vectors.self_provided(),
+        },
+        {"properties": [Property(name="text", data_type=DataType.TEXT, skip_vectorization=True)]},
+    ],
+)
+def test_config_property_flags_do_not_warn(kwargs: dict) -> None:
+    config = _CollectionConfigCreate(name="test", **kwargs)
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        config._to_dict()
+
+
 TEST_CONFIG_WITH_GENERATIVE = [
     (
         Configure.Generative.openai(),
@@ -982,40 +975,10 @@ TEST_CONFIG_WITH_GENERATIVE = [
         },
     ),
     (
-        Configure.Generative.palm(project_id="project"),
-        {
-            "generative-palm": {
-                "projectId": "project",
-            }
-        },
-    ),
-    (
         Configure.Generative.google(project_id="project"),
         {
             "generative-palm": {
                 "projectId": "project",
-            }
-        },
-    ),
-    (
-        Configure.Generative.palm(
-            project_id="project",
-            api_endpoint="https://api.google.com",
-            max_output_tokens=100,
-            model_id="model",
-            temperature=0.5,
-            top_k=10,
-            top_p=0.5,
-        ),
-        {
-            "generative-palm": {
-                "projectId": "project",
-                "apiEndpoint": "https://api.google.com",
-                "maxOutputTokens": 100,
-                "modelId": "model",
-                "temperature": 0.5,
-                "topK": 10,
-                "topP": 0.5,
             }
         },
     ),
@@ -1376,6 +1339,36 @@ TEST_CONFIG_WITH_RERANKER = [
             "reranker-nvidia": {
                 "model": "nvidia/llama-3.2-nv-rerankqa-1b-v2",
                 "baseURL": "https://integrate.api.nvidia.com/v1",
+            },
+        },
+    ),
+    (
+        Configure.Reranker.typesafeai(),
+        {
+            "reranker-typesafeai": {},
+        },
+    ),
+    (
+        Configure.Reranker.typesafeai(model="jev-latest", base_url="https://api.typesafe.ai"),
+        {
+            "reranker-typesafeai": {
+                "model": "jev-latest",
+                "baseURL": "https://api.typesafe.ai/",
+            },
+        },
+    ),
+    (
+        Configure.Reranker.openai(),
+        {
+            "reranker-openai": {},
+        },
+    ),
+    (
+        Configure.Reranker.openai(model="gpt-6-luna", base_url="https://api.openai.com"),
+        {
+            "reranker-openai": {
+                "model": "gpt-6-luna",
+                "baseURL": "https://api.openai.com/",
             },
         },
     ),
@@ -1978,27 +1971,6 @@ TEST_CONFIG_WITH_NAMED_VECTORIZER_PARAMETERS = [
     ),
     (
         [
-            Configure.NamedVectors.text2vec_palm(
-                name="test",
-                project_id="project",
-                source_properties=["prop"],
-            )
-        ],
-        {
-            "test": {
-                "vectorizer": {
-                    "text2vec-palm": {
-                        "projectId": "project",
-                        "properties": ["prop"],
-                        "vectorizeClassName": True,
-                    }
-                },
-                "vectorIndexType": "hnsw",
-            }
-        },
-    ),
-    (
-        [
             Configure.NamedVectors.text2vec_google(
                 name="test",
                 project_id="project",
@@ -2008,7 +1980,7 @@ TEST_CONFIG_WITH_NAMED_VECTORIZER_PARAMETERS = [
         {
             "test": {
                 "vectorizer": {
-                    "text2vec-palm": {
+                    "text2vec-google": {
                         "projectId": "project",
                         "properties": ["prop"],
                         "vectorizeClassName": True,
@@ -2028,7 +2000,7 @@ TEST_CONFIG_WITH_NAMED_VECTORIZER_PARAMETERS = [
         {
             "test": {
                 "vectorizer": {
-                    "text2vec-palm": {
+                    "text2vec-google": {
                         "apiEndpoint": "generativelanguage.googleapis.com",
                         "properties": ["prop"],
                         "vectorizeClassName": True,
@@ -2154,30 +2126,6 @@ TEST_CONFIG_WITH_NAMED_VECTORIZER_PARAMETERS = [
     ),
     (
         [
-            Configure.NamedVectors.multi2vec_palm(
-                name="test",
-                image_fields=["image"],
-                text_fields=["text"],
-                project_id="project",
-                location="us-central1",
-            )
-        ],
-        {
-            "test": {
-                "vectorizer": {
-                    "multi2vec-palm": {
-                        "imageFields": ["image"],
-                        "textFields": ["text"],
-                        "projectId": "project",
-                        "location": "us-central1",
-                    }
-                },
-                "vectorIndexType": "hnsw",
-            }
-        },
-    ),
-    (
-        [
             Configure.NamedVectors.multi2vec_google(
                 name="test",
                 image_fields=["image"],
@@ -2189,7 +2137,7 @@ TEST_CONFIG_WITH_NAMED_VECTORIZER_PARAMETERS = [
         {
             "test": {
                 "vectorizer": {
-                    "multi2vec-palm": {
+                    "multi2vec-google": {
                         "imageFields": ["image"],
                         "textFields": ["text"],
                         "projectId": "project",
@@ -2214,7 +2162,7 @@ TEST_CONFIG_WITH_NAMED_VECTORIZER_PARAMETERS = [
         {
             "test": {
                 "vectorizer": {
-                    "multi2vec-palm": {
+                    "multi2vec-google": {
                         "audioFields": ["audio"],
                         "imageFields": ["image"],
                         "textFields": ["text"],
@@ -2688,7 +2636,7 @@ TEST_CONFIG_WITH_VECTORS_PARAMETERS = [
         {
             "test": {
                 "vectorizer": {
-                    "text2vec-palm": {
+                    "text2vec-google": {
                         "projectId": "project",
                         "properties": ["prop"],
                         "vectorizeClassName": True,
@@ -2712,7 +2660,7 @@ TEST_CONFIG_WITH_VECTORS_PARAMETERS = [
         {
             "test": {
                 "vectorizer": {
-                    "text2vec-palm": {
+                    "text2vec-google": {
                         "projectId": "project",
                         "location": "europe-west1",
                         "properties": ["prop"],
@@ -2735,7 +2683,7 @@ TEST_CONFIG_WITH_VECTORS_PARAMETERS = [
         {
             "test": {
                 "vectorizer": {
-                    "text2vec-palm": {
+                    "text2vec-google": {
                         "apiEndpoint": "generativelanguage.googleapis.com",
                         "properties": ["prop"],
                         "vectorizeClassName": True,
@@ -2962,7 +2910,7 @@ TEST_CONFIG_WITH_VECTORS_PARAMETERS = [
         {
             "test": {
                 "vectorizer": {
-                    "multi2vec-palm": {
+                    "multi2vec-google": {
                         "imageFields": ["image"],
                         "textFields": ["text"],
                         "projectId": "project",
@@ -2986,7 +2934,7 @@ TEST_CONFIG_WITH_VECTORS_PARAMETERS = [
         {
             "test": {
                 "vectorizer": {
-                    "multi2vec-palm": {
+                    "multi2vec-google": {
                         "apiEndpoint": "generativelanguage.googleapis.com",
                         "imageFields": ["image"],
                         "textFields": ["text"],
@@ -3012,7 +2960,7 @@ TEST_CONFIG_WITH_VECTORS_PARAMETERS = [
         {
             "test": {
                 "vectorizer": {
-                    "multi2vec-palm": {
+                    "multi2vec-google": {
                         "audioFields": ["audio"],
                         "imageFields": ["image"],
                         "textFields": ["text"],
@@ -3038,7 +2986,7 @@ TEST_CONFIG_WITH_VECTORS_PARAMETERS = [
         {
             "test": {
                 "vectorizer": {
-                    "multi2vec-palm": {
+                    "multi2vec-google": {
                         "apiEndpoint": "generativelanguage.googleapis.com",
                         "audioFields": ["audio"],
                         "imageFields": ["image"],
@@ -3063,7 +3011,7 @@ TEST_CONFIG_WITH_VECTORS_PARAMETERS = [
         {
             "test": {
                 "vectorizer": {
-                    "multi2vec-palm": {
+                    "multi2vec-google": {
                         "apiEndpoint": "generativelanguage.googleapis.com",
                         "audioFields": ["audio"],
                         "imageFields": ["image"],
@@ -3529,3 +3477,26 @@ class TestInvertedIndexStopwordPresets:
         }
         merged = rc.merge_with_existing(existing)
         assert merged["stopwordPresets"] == {"fr": ["le", "la"]}
+
+
+@pytest.mark.parametrize(
+    "quantizer,name",
+    [
+        (Configure.VectorIndex.Quantizer.pq(rescore_limit=123, rescore_factor=2.5), "pq"),
+        (Configure.VectorIndex.Quantizer.bq(rescore_limit=123, rescore_factor=2.5), "bq"),
+        (Configure.VectorIndex.Quantizer.sq(rescore_limit=123, rescore_factor=2.5), "sq"),
+        (Configure.VectorIndex.Quantizer.rq(rescore_limit=123, rescore_factor=2.5), "rq"),
+    ],
+)
+def test_vector_config_hnsw_quantizer_rescore_factor(quantizer: Any, name: str) -> None:
+    vi_dict = Configure.VectorIndex.hnsw(quantizer=quantizer)._to_dict()
+
+    assert vi_dict[name]["rescoreLimit"] == 123
+    assert vi_dict[name]["rescoreFactor"] == 2.5
+
+
+def test_vector_config_hnsw_quantizer_rescore_factor_omitted_by_default() -> None:
+    vi_dict = Configure.VectorIndex.hnsw(quantizer=Configure.VectorIndex.Quantizer.pq())._to_dict()
+
+    assert "rescoreLimit" not in vi_dict["pq"]
+    assert "rescoreFactor" not in vi_dict["pq"]
