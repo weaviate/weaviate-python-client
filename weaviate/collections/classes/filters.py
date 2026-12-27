@@ -566,21 +566,23 @@ class _FilterByRef:
         self.__target = target
         self.__last_target = self.__target  # use this to append to the end of the chain
 
+    def _append_ref(self, target: _TargetRefs) -> "_FilterByRef":
+        # A shared prefix may be reused to build several independent filters.
+        branch = deepcopy(self)
+        branch.__last_target.target = target
+        branch.__last_target = target
+        return branch
+
     def by_ref(self, link_on: str) -> "_FilterByRef":
         """Filter on the given reference."""
-        self.__last_target.target = _SingleTargetRef(link_on=link_on)
-        self.__last_target = self.__last_target.target
-        return self
+        return self._append_ref(_SingleTargetRef(link_on=link_on))
 
     def by_ref_multi_target(self, reference: str, target_collection: str) -> "_FilterByRef":
         """Filter on the given multi-target reference."""
         target_collection = _capitalize_first_letter(target_collection)
-        self.__last_target.target = _MultiTargetRef(
-            link_on=reference, target_collection=target_collection
+        return self._append_ref(
+            _MultiTargetRef(link_on=reference, target_collection=target_collection)
         )
-        self.__last_target = self.__last_target.target
-
-        return self
 
     def by_ref_count(self, link_on: str) -> _FilterByCount:
         """Filter on the given reference."""
