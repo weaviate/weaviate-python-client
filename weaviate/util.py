@@ -735,7 +735,7 @@ def _datetime_from_weaviate_str(string: str) -> Optional[datetime.datetime]:
         _Warnings.datetime_empty_string()
         return None
     if string[-1] != "Z":
-        string = "".join(string.rsplit(":", 1))
+        string = re.sub(r"([+-]\d{2}):(\d{2})$", r"\1\2", string)
 
     # Weaviate can return up to 9 digits for milliseconds, but Python datetime only supports 6 digits.
     string = re.sub(r"(?<=\.\d{6})\d+(?=[Z+-])", "", string)

@@ -420,6 +420,19 @@ class TestUtil(unittest.TestCase):
             "2023-01-15T14:30:45.123456+02:00",
             datetime(2023, 1, 15, 14, 30, 45, 123456, tzinfo=timezone(timedelta(hours=2))),
         ),
+        # Test parsing with colonless offset timezone
+        (
+            "2023-01-15T14:30:45+0000",
+            datetime(2023, 1, 15, 14, 30, 45, 0, tzinfo=timezone.utc),
+        ),
+        (
+            "2023-01-15T14:30:45-0500",
+            datetime(2023, 1, 15, 14, 30, 45, 0, tzinfo=timezone(timedelta(hours=-5))),
+        ),
+        (
+            "2023-01-15T14:30:45.123456789+0200",
+            datetime(2023, 1, 15, 14, 30, 45, 123456, tzinfo=timezone(timedelta(hours=2))),
+        ),
         # Test truncating excess microseconds
         (
             "2023-01-15T14:30:45.123456789Z",
