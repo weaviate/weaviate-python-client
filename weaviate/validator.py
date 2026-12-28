@@ -50,6 +50,12 @@ def _is_valid(expected: Any, value: Any) -> bool:
     if expected_origin is not None and (
         issubclass(expected_origin, Sequence) or expected_origin is list
     ):
+        # str/bytes are Sequences, but a bare string is not a sequence of
+        # strings (nor bytes a sequence of ints) for validation purposes:
+        # iterating one yields single characters / byte values, which would
+        # silently pass the element check below.
+        if isinstance(value, (str, bytes, bytearray)):
+            return False
         if not isinstance(value, Sequence) and not isinstance(value, list):
             return False
         args = get_args(expected)

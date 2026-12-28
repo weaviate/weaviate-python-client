@@ -54,6 +54,16 @@ def test_validator(inputs: Any, expected: List[Any], error: bool) -> None:
         (["a", 3.14], [Sequence[Union[str, int]]], True),
         ([3.14, "a"], [Sequence[Union[str, int]]], True),
         ([1, 3.14], [Sequence[Union[str, int]]], True),
+        # a bare string/bytes is a Sequence, but must not pass as a
+        # sequence of its characters / byte values
+        ("abc", [Sequence[str]], True),
+        ("abc", [List[str]], True),
+        ("abc", [Sequence[Union[str, int]]], True),
+        (b"abc", [Sequence[int]], True),
+        (["a", "b"], [Sequence[str]], False),
+        (("a", "b"), [Sequence[str]], False),
+        # still valid when str itself is an accepted alternative
+        ("abc", [str, Sequence[str]], False),
     ],
 )
 def test_validator_sequence_of_union(inputs: Any, expected: List[Any], error: bool) -> None:
