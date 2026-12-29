@@ -1,36 +1,28 @@
 ### Setup
 
-Use a Python version that satisfies `python_requires` in [setup.cfg](setup.cfg). From the repository root, create and activate a virtual environment:
+The commands in this guide assume Bash on macOS or Linux. Use a Python version that satisfies `python_requires` in [setup.cfg](setup.cfg).
+
+From the repository root, create a virtual environment, install the [development](requirements-devel.txt) and [test](requirements-test.txt) dependencies, and install the client in editable mode:
 
 ```shell
 python3 -m venv .venv
 source .venv/bin/activate
-```
-
-The development requirements are listed in [requirements-devel.txt](requirements-devel.txt). Install them to your virtual environment with:
-
-```shell
-pip install -r requirements-devel.txt
+python -m pip install -r requirements-devel.txt -r requirements-test.txt
+python -m pip install -e .
 ```
 
 The newest client versions sometimes require upcoming Weaviate core features. We recommend using Docker (see https://docs.weaviate.io/deploy/installation-guides/docker-installation) to run a local instance of the [latest Weaviate core](https://hub.docker.com/r/semitechnologies/weaviate/tags) for client development.
 
 **Unit and mock tests do not require Docker or a running Weaviate instance.**
 
-Integration tests require Docker. See [Testing](#testing) for the test dependencies and commands.
+Integration tests require Docker. See [Testing](#testing) for the commands.
 
 #### Installation
 
-To install a development version of the Python client library in your virtual environment, use “edit mode”:
+To install the client in editable mode from outside the repository, specify the path to your checkout:
 
 ```shell
-pip install -e /PATH/TO/WEAVIATE-PYTHON-CLIENT
-```
-
-If you do so from the root of the repository, you can use the following command:
-
-```shell
-pip install -e .
+python -m pip install -e /PATH/TO/WEAVIATE-PYTHON-CLIENT
 ```
 
 You can install a particular branch directly from GitHub with:
@@ -52,6 +44,14 @@ The client is organized around the v4 collections API. Commonly changed areas in
 - `mock_tests/` for tests that simulate Weaviate responses.
 - `integration/` for tests that require a local Weaviate instance.
 
+### Coordinating changes
+
+Before you start work, check for related issues and open pull requests.
+
+- If an open PR addresses the same problem, discuss any remaining gaps there before opening a competing PR.
+- If an issue is labeled `maintainer-owned`, discuss your proposed contribution with the maintainers on the issue before starting work.
+- If your change addresses only part of a broader issue, link to it in your PR and explain what remains unresolved.
+
 ### Compatibility
 
 Before changing client behavior, check what existing callers observe. For example, when deprecating an argument, compare the request sent to Weaviate for the same input before and after the change. A previously ignored argument can change server state if the client starts honoring it.
@@ -69,13 +69,10 @@ Before changing client behavior, check what existing callers observe. For exampl
 
 ### Testing
 
-To set up the testing environment, install the test requirements with:
+Follow [Setup](#setup) before running tests. Even a single test needs the pytest plugins configured in [pytest.ini](pytest.ini).
 
-```shell
-pip install -r requirements-test.txt
-```
-
-If pytest reports `unrecognized arguments` for options in [pytest.ini](pytest.ini), check that you installed [requirements-test.txt](requirements-test.txt) in the active environment. Even a single test needs the plugins that provide those options.
+- If pytest reports `unrecognized arguments`, check that you installed [requirements-test.txt](requirements-test.txt) in the active environment.
+- If mock tests can't import `grpc_health`, check that you installed [requirements-devel.txt](requirements-devel.txt) in the same environment.
 
 Prefer the simplest test that exercises the behavior users rely on.
 
@@ -169,10 +166,6 @@ flake8 $FOLDER_WITH_CHANGES
 
 Contributions to Weaviate python client must be accompanied by a Contributor License Agreement. You (or your employer) retain the copyright to your contribution; this simply gives us permission to use and redistribute your contributions as part of Weaviate Python client. Go to [this page](https://weaviate.io/service/contributor-license-agreement) to read the current agreement.
 
-The process works as follows:
+When [opening a pull request](#creating-a-pull-request), check the box in the [PR template](.github/PULL_REQUEST_TEMPLATE.md) to confirm that you have read and agree to the CLA.
 
-- You contribute by opening a [pull request](#creating-a-pull-request).
-- If the Weaviate bot asks for your agreement, review the CLA and follow the instructions in its PR comment.
-
-- When opening a [pull request](#creating-a-pull-request), check the box in the [PR template](.github/PULL_REQUEST_TEMPLATE.md) to confirm that you have read and agree to the CLA.
-- The Weaviate bot may ask you to confirm your agreement. Follow the instructions in its PR comment, if you haven't already agreed to the CLA.
+The Weaviate bot may still ask for confirmation. If you've already agreed to the CLA, you don't need to agree again. Otherwise, review the CLA and reply to the bot yourself if you agree.
