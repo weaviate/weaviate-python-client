@@ -11,7 +11,7 @@ import uuid as uuid_lib
 import warnings as _warnings
 from pathlib import Path
 from typing import Any, Callable, Dict, Generator, List, Optional, Sequence, Tuple, Union, cast
-from urllib.parse import quote
+from urllib.parse import quote, urlsplit
 
 import httpx
 import validators
@@ -222,11 +222,11 @@ def is_weaviate_object_url(url: str) -> bool:
 
 
 def is_object_url(url: str) -> bool:
-    """Validates an Weaviater object URL.
+    """Validate a Weaviate object URL.
 
-    Valid URLs should look like 'http://localhost:8080/v1/objects/1c9cd584-88fe-5010-83d0-017cb3fcb446'
-    or '/v1/objects/1c9cd584-88fe-5010-83d0-017cb3fcb446' reference to an object. It only validates
-    the path format and UUID, not the host or the protocol.
+    Accept absolute and relative paths such as
+    '/v1/objects/Article/1c9cd584-88fe-5010-83d0-017cb3fcb446?tenant=acme'.
+    Only the path determines the UUID. Query parameters and fragments are ignored.
 
     Args:
         url: The URL to be validated.
@@ -234,23 +234,30 @@ def is_object_url(url: str) -> bool:
     Returns:
         True if the 'url' is a valid path to an object. False otherwise.
     """
-    v1_split = url.split("/v1/")
+    return _object_url_uuid(url) is not None
 
-    if len(v1_split) != 2:
-        return False
 
-    split = v1_split[1].split("/")
-
-    if len(split) not in (2, 3):
-        return False
+def _object_url_uuid(url: str) -> Optional[uuid_lib.UUID]:
+    if "/v1/" not in url:
+        return None
 
     try:
-        uuid_lib.UUID(split[-1])
+        path = urlsplit(url).path
     except ValueError:
-        return False
-    if not split[0] == "objects":
-        return False
-    return True
+        return None
+
+    v1_split = path.split("/v1/")
+    if len(v1_split) != 2:
+        return None
+
+    parts = v1_split[1].split("/")
+    if len(parts) not in (2, 3) or parts[0] != "objects":
+        return None
+
+    try:
+        return uuid_lib.UUID(parts[-1])
+    except ValueError:
+        return None
 
 
 def get_valid_uuid(uuid: Union[str, uuid_lib.UUID]) -> str:
@@ -277,13 +284,13 @@ def get_valid_uuid(uuid: Union[str, uuid_lib.UUID]) -> str:
     if not isinstance(uuid, str):
         raise TypeError("'uuid' must be of type str or uuid.UUID, but was: " + str(type(uuid)))
 
-    _is_weaviate_url = is_weaviate_object_url(uuid)
-    _is_object_url = is_object_url(uuid)
-    _uuid = uuid
-    if _is_weaviate_url or _is_object_url:
-        _uuid = uuid.split("/")[-1]
+    object_id = _object_url_uuid(uuid)
+    if object_id is not None:
+        return str(object_id)
+    if is_weaviate_object_url(uuid):
+        uuid = uuid.split("/")[-1]
     try:
-        _uuid = str(uuid_lib.UUID(_uuid))
+        _uuid = str(uuid_lib.UUID(uuid))
     except ValueError:
         raise ValueError("Not valid 'uuid' or 'uuid' can not be extracted from value") from None
     return _uuid

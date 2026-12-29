@@ -172,6 +172,29 @@ class TestUtil(unittest.TestCase):
             is_object_url("http://localhost:8080/v1/passions/1c9cd584-88fe-5010-83d0-017cb3fcb446")
         )
 
+    def test_object_url_uses_path_for_uuid(self):
+        object_id = "1c9cd584-88fe-5010-83d0-017cb3fcb446"
+        for href in (
+            f"http://localhost:8080/v1/objects/Article/{object_id}?tenant=acme&include=vector",
+            f"/v1/objects/{object_id}#details",
+        ):
+            with self.subTest(href=href):
+                self.assertTrue(is_object_url(href))
+                self.assertEqual(get_valid_uuid(href), object_id)
+
+    def test_uuid_must_come_from_object_path(self):
+        object_id = "1c9cd584-88fe-5010-83d0-017cb3fcb446"
+        for value in (
+            f"http://[invalid/v1/objects/{object_id}",
+            f"/search?next=/v1/objects/{object_id}",
+            f"/search#/v1/objects/{object_id}",
+            f"{object_id}?tenant=acme",
+        ):
+            with self.subTest(value=value):
+                self.assertFalse(is_object_url(value))
+                with self.assertRaises(ValueError):
+                    get_valid_uuid(value)
+
     def test_get_valid_uuid(self):
         """Test the `get_valid_uuid` function."""
         # valid calls
