@@ -165,6 +165,25 @@ def test_auto_capitalize_first_letter_by_ref_multi_target() -> None:
     assert target_collection_stored == "Test"
 
 
+def test_branching_reference_filters_keep_their_own_paths() -> None:
+    author = Filter.by_ref("hasAuthor")
+    country = author.by_ref("hasCountry")
+    employer = author.by_ref_multi_target("worksAt", "company")
+
+    author_name = _FilterToGRPC.convert(author.by_property("name").equal("Alex"))
+    country_name = _FilterToGRPC.convert(country.by_property("name").equal("Japan"))
+    employer_name = _FilterToGRPC.convert(employer.by_property("name").equal("Acme"))
+
+    assert author_name.target.single_target.target.property == "name"
+    country_target = country_name.target.single_target.target.single_target
+    assert country_target.on == "hasCountry"
+    assert country_target.target.property == "name"
+    employer_target = employer_name.target.single_target.target.multi_target
+    assert employer_target.on == "worksAt"
+    assert employer_target.target_collection == "Company"
+    assert employer_target.target.property == "name"
+
+
 def test_reuse_by_ref_builder_for_independent_filters() -> None:
     ref = Filter.by_ref("hasCategory")
 
