@@ -708,7 +708,11 @@ class _QueryGRPC(_BaseGRPC):
         return search_get_pb2.Boost(conditions=conditions, weight=boost.weight, depth=boost.depth)
 
     def __resolve_property(self, prop: QueryNested) -> search_get_pb2.ObjectPropertiesRequest:
-        props = prop.properties if isinstance(prop.properties, list) else [prop.properties]
+        props = (
+            [prop.properties]
+            if isinstance(prop.properties, (str, QueryNested))
+            else prop.properties
+        )
         return search_get_pb2.ObjectPropertiesRequest(
             prop_name=prop.name,
             primitive_properties=[p for p in props if isinstance(p, str)],
@@ -777,7 +781,7 @@ class _QueryGRPC(_BaseGRPC):
 
     @staticmethod
     def __convert_to_set(args: Union[A, Sequence[A]]) -> Set[A]:
-        if isinstance(args, list):
+        if isinstance(args, Sequence) and not isinstance(args, str):
             return set(args)
         else:
             return {cast(A, args)}
