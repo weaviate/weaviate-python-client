@@ -141,6 +141,14 @@ class _Warnings:
         )
 
     @staticmethod
+    def deprecated_tenant_activity_status_argument() -> None:
+        warnings.warn(
+            message="""Dep034: The `activityStatus` argument is deprecated, has no effect, and will be removed in a future release. Please use `activity_status` instead.""",
+            category=DeprecationWarning,
+            stacklevel=1,
+        )
+
+    @staticmethod
     def oidc_with_wcd_deprecated() -> None:
         warnings.warn(
             message="""Dep022: connecting to Weaviate Cloud (WCD) using OIDC is deprecated and will be removed in August 2025. Please use API keys instead.""",

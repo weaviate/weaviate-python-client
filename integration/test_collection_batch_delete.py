@@ -171,6 +171,11 @@ def test_delete_many_return(collection_factory: CollectionFactory) -> None:
     assert ret.matches == 1
     assert ret.objects is None
     assert ret.successful == 1
+    if collection._connection._weaviate_version.is_lower_than(1, 39, 7):
+        assert ret.limit is None
+    else:
+        assert ret.limit is not None
+        assert ret.limit > 0
 
 
 def test_delete_many_and(collection_factory: CollectionFactory) -> None:
