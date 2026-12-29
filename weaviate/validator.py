@@ -50,6 +50,12 @@ def _is_valid(expected: Any, value: Any) -> bool:
     if expected_origin is not None and (
         issubclass(expected_origin, Sequence) or expected_origin is list
     ):
+        # A string is a Sequence of one-character strings, so without this
+        # guard a bare "tenant1" would validate as Sequence[str] and callers
+        # would iterate over its characters. Callers that accept a bare
+        # string list `str` as a separate expected type.
+        if isinstance(value, (str, bytes)):
+            return False
         if not isinstance(value, Sequence) and not isinstance(value, list):
             return False
         args = get_args(expected)

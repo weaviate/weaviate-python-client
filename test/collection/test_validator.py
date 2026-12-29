@@ -54,6 +54,14 @@ def test_validator(inputs: Any, expected: List[Any], error: bool) -> None:
         (["a", 3.14], [Sequence[Union[str, int]]], True),
         ([3.14, "a"], [Sequence[Union[str, int]]], True),
         ([1, 3.14], [Sequence[Union[str, int]]], True),
+        # a bare string is a Sequence of one-character strings and must not
+        # validate as a sequence of names (e.g. tenants.get_by_names("t1"))
+        ("tenant1", [Sequence[Union[str, int]]], True),
+        ("creation_time", [Sequence[str]], True),
+        (b"abc", [Sequence[int]], True),
+        # ...but callers that accept a bare string list str separately
+        ("abc", [str, List[str]], False),
+        (("a", "b"), [Sequence[str]], False),
     ],
 )
 def test_validator_sequence_of_union(inputs: Any, expected: List[Any], error: bool) -> None:
