@@ -1,11 +1,11 @@
-from typing import Dict, Generic, Optional
+from typing import Generic, Optional
 
 from httpx import Response
 
 from weaviate.classes.config import ConsistencyLevel
 from weaviate.connect import executor
 from weaviate.connect.v4 import ConnectionType, _ExpectedStatusCodes
-from weaviate.debug.types import DebugRESTObject
+from weaviate.debug.types import DebugRESTObject, DistributedTask
 from weaviate.types import UUID
 
 
@@ -29,7 +29,7 @@ class _DebugExecutor(Generic[ConnectionType]):
         """
         path = f"/objects/{collection}/{str(uuid)}"
 
-        params: Dict[str, str] = {}
+        params: dict[str, str] = {}
         if consistency_level is not None:
             params["consistency"] = consistency_level.value
         if node_name is not None:
@@ -49,4 +49,25 @@ class _DebugExecutor(Generic[ConnectionType]):
             params=params,
             error_msg="Object was not retrieved",
             status_codes=_ExpectedStatusCodes(ok_in=[200, 404], error="get object"),
+        )
+
+    def list_tasks(self) -> executor.Result[dict[str, list[DistributedTask]]]:
+        """List the distributed tasks visible to the caller, grouped by task namespace.
+
+        Distributed tasks are long-running background operations, such as reindexing, that are tracked
+        across the cluster's nodes.
+        """
+
+        def resp(response: Response) -> dict[str, list[DistributedTask]]:
+            return {
+                namespace: [DistributedTask(**task) for task in tasks]
+                for namespace, tasks in response.json().items()
+            }
+
+        return executor.execute(
+            response_callback=resp,
+            method=self._connection.get,
+            path="/tasks",
+            error_msg="Distributed tasks were not retrieved",
+            status_codes=_ExpectedStatusCodes(ok_in=200, error="list distributed tasks"),
         )

@@ -63,3 +63,24 @@ def test_get_object_multi_node(
         debug_obj = client.debug.get_object_over_rest(collection.name, uuid, node_name=node_name)
         assert debug_obj is not None
         assert str(debug_obj.uuid) == str(uuid)
+
+
+def test_list_tasks(client_factory: ClientFactory) -> None:
+    client = client_factory()
+
+    if client._connection._weaviate_version.is_lower_than(1, 38, 0):
+        pytest.skip("Distributed tasks endpoint is enabled by default from Weaviate 1.38.0")
+
+    tasks = client.debug.list_tasks()
+    assert isinstance(tasks, dict)
+
+
+@pytest.mark.asyncio
+async def test_list_tasks_async(async_client_factory: AsyncClientFactory) -> None:
+    client = await async_client_factory()
+
+    if client._connection._weaviate_version.is_lower_than(1, 38, 0):
+        pytest.skip("Distributed tasks endpoint is enabled by default from Weaviate 1.38.0")
+
+    tasks = await client.debug.list_tasks()
+    assert isinstance(tasks, dict)
