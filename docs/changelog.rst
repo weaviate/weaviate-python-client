@@ -1,6 +1,11 @@
 Changelog
 =========
 
+Version 4.26.0
+--------------
+This minor version includes:
+    - Deprecations:
+
 Version 4.25.1
 --------------
 This patch version includes:
