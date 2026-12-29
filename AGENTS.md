@@ -22,10 +22,10 @@ When changing an executor signature, check both the sync and async APIs. Check [
 
 - For code changes, run the full [unit and mock test suites](CONTRIBUTING.md#testing) and the [linting, formatting and type checks](CONTRIBUTING.md#linting). Unit and mock tests do not require Docker or a running Weaviate instance.
 - If dependencies are missing, follow [Setup](CONTRIBUTING.md#setup) to install them rather than skipping checks or overriding the repository's pytest configuration.
-- Check existing coverage first. Each new test should protect a distinct behavior or catch a specific regression.
-- Prefer extending existing tests, parameterizations and fixtures when they fit the scenario.
-- Prefer edge-to-edge tests that exercise behavior through the public interface. Assert observable outcomes rather than implementation details, so tests remain valid if the implementation changes.
+- Follow the guide on [choosing what to test](CONTRIBUTING.md#choosing-what-to-test): strongly prefer integration tests, and treat mock tests as an exception. An inability to run integration tests is not a reason to add mock tests. Before adding a test, identify the specific regression it would catch that existing tests would miss.
+- Keep exploratory checks and debugging scripts out of the test suite. Remove any temporary files you created before finishing.
 - For a bug fix, confirm that the regression test fails for the expected reason before the fix and passes afterwards.
+- If an existing test appears to contradict the intended behavior, stop and report the discrepancy rather than deleting, skipping or weakening the test to make the suite pass.
 - For changes that depend on server behavior, run the relevant [integration tests](CONTRIBUTING.md#integration-tests). Ask before running scripts that stop existing services or delete data.
 - Report the commands you ran and their results in the PR description. If a check is blocked, run the remaining independent checks and report the error and what remains unverified.
 - Do not open a PR with known failures introduced by your changes.

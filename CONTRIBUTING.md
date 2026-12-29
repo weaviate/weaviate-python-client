@@ -74,11 +74,24 @@ Follow [Setup](#setup) before running tests. Even a single test needs the pytest
 - If pytest reports `unrecognized arguments`, check that you installed [requirements-test.txt](requirements-test.txt) in the active environment.
 - If mock tests can't import `grpc_health`, check that you installed [requirements-devel.txt](requirements-devel.txt) in the same environment.
 
-Prefer the simplest test that exercises the behavior users rely on.
+#### Choosing what to test
 
-- Use unit tests for client behavior you can verify without a server.
-- When a scenario is straightforward to reproduce with a local Weaviate instance, prefer an integration test over constructing mock server responses.
-- Use mocks when you need to inspect outgoing requests, control server responses or reproduce conditions that are difficult to create reliably.
+Every test takes time to run, review and maintain. Before adding one, consider what regression it would catch, how likely it is and what the consequences would be. A rare but costly failure can justify a test. A low-impact edge case may not.
+
+Check existing coverage first. Prefer extending an existing test or parameterization when the added case is easy to understand. Exercise the public API where practical and assert observable outcomes rather than implementation details.
+
+- **Strongly prefer integration tests** for behavior that involves Weaviate. They verify that the client and server work together as expected.
+- Use unit tests for behavior you can verify entirely within the client.
+- **Mock tests should be an exception.** Use them when an integration test is unsuitable for one of these reasons:
+  - Neither the server's response nor its resulting state can tell you whether the client behaved correctly. For example, you need to verify outgoing HTTP headers, gRPC metadata or request deadlines that the server accepts without echoing back.
+  - The test requires a response that a real Weaviate instance cannot reliably produce, such as a malformed gRPC response.
+  - The test requires precise control over network conditions or timing, such as dropping a connection midway through a request.
+
+Don't substitute a mock test for an integration test just because Docker is unavailable or the integration test takes longer to run. If you're blocked from running integration tests locally, report the blocker and what remains unverified in the PR description instead.
+
+If a mock is required, prefer edge-to-edge tests through the public client API. Exercise the real client components together and replace only the external dependency. The mock must enforce the client behavior under test: for example, if the client queried the wrong tenant, would your mock still return the expected objects?
+
+#### Running unit and mock tests
 
 Some mock tests start local HTTP and gRPC servers on the ports defined in [mock_tests/conftest.py](mock_tests/conftest.py).
 
