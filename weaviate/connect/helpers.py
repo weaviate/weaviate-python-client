@@ -4,8 +4,6 @@ import sys
 from typing import Dict, Optional, Tuple, Union
 from urllib.parse import urlparse
 
-from typing_extensions import deprecated as typing_deprecated
-
 from weaviate.auth import (
     Auth,
     AuthCredentials,
@@ -18,7 +16,6 @@ from weaviate.client import WeaviateAsyncClient, WeaviateClient
 from weaviate.config import AdditionalConfig
 from weaviate.connect.base import GRPC_WEB_SERVER_PATH_PREFIX, ConnectionParams, ProtocolParams
 from weaviate.embedded import WEAVIATE_VERSION, EmbeddedOptions
-from weaviate.util import docstring_deprecated
 from weaviate.validator import _validate_input, _ValidateArgument
 from weaviate.warnings import _Warnings
 
@@ -147,27 +144,6 @@ def connect_to_weaviate_cloud(
             additional_config=additional_config,
             skip_init_checks=skip_init_checks,
         )
-    )
-
-
-@docstring_deprecated(
-    deprecated_in="4.6.2",
-    details="""
-This method is deprecated and will be removed in a future release. Use :func:`connect_to_weaviate_cloud` instead.
-""",
-)
-@typing_deprecated(
-    "This method is deprecated and will be removed in a future release. Use `connect_to_weaviate_cloud` instead."
-)
-def connect_to_wcs(
-    cluster_url: str,
-    auth_credentials: Union[str, AuthCredentials],
-    headers: Optional[Dict[str, str]] = None,
-    additional_config: Optional[AdditionalConfig] = None,
-    skip_init_checks: bool = False,
-) -> WeaviateClient:
-    return connect_to_weaviate_cloud(
-        cluster_url, auth_credentials, headers, additional_config, skip_init_checks
     )
 
 

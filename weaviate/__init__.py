@@ -26,7 +26,6 @@ if sys.platform == "emscripten":
 
 import os
 from importlib.metadata import PackageNotFoundError, version
-from typing import Any
 
 try:
     __version__ = version("weaviate-client")
@@ -53,7 +52,6 @@ from .connect.helpers import (
     connect_to_custom,
     connect_to_embedded,
     connect_to_local,
-    connect_to_wcs,
     connect_to_weaviate_cloud,
     use_async_with_custom,
     use_async_with_embedded,
@@ -66,8 +64,6 @@ if not sys.warnoptions:
 
     simplefilter("default")
 
-from .warnings import _Warnings
-
 os.environ["GRPC_VERBOSITY"] = "ERROR"  # https://github.com/danielmiessler/fabric/discussions/754
 
 __all__ = [
@@ -79,7 +75,6 @@ __all__ = [
     "connect_to_custom",
     "connect_to_embedded",
     "connect_to_local",
-    "connect_to_wcs",
     "connect_to_weaviate_cloud",
     "auth",
     "backup",
@@ -106,61 +101,3 @@ try:
     __all__.append("agents")
 except ImportError:
     pass
-
-
-deprs = [
-    "Collection",
-    "AuthClientCredentials",
-    "AuthClientPassword",
-    "AuthBearerToken",
-    "AuthApiKey",
-    "BackupStorage",
-    "UnexpectedStatusCodeException",
-    "ObjectAlreadyExistsException",
-    "AuthenticationFailedException",
-    "SchemaValidationException",
-    "WeaviateStartUpError",
-    "ConsistencyLevel",
-    "WeaviateErrorRetryConf",
-    "EmbeddedOptions",
-    "AdditionalConfig",
-    "Config",
-    "ConnectionConfig",
-    "ConnectionParams",
-    "ProtocolParams",
-    "Shard",
-    "Tenant",
-    "TenantActivityStatus",
-]
-
-map_ = {
-    "Collection": "collections",
-    "AuthClientCredentials": "auth",
-    "AuthClientPassword": "auth",
-    "AuthBearerToken": "auth",
-    "AuthApiKey": "auth",
-    "BackupStorage": "backup",
-    "UnexpectedStatusCodeException": "exceptions",
-    "ObjectAlreadyExistsException": "exceptions",
-    "AuthenticationFailedException": "exceptions",
-    "SchemaValidationException": "exceptions",
-    "WeaviateStartUpError": "exceptions",
-    "ConsistencyLevel": "data",
-    "WeaviateErrorRetryConf": "batch",
-    "EmbeddedOptions": "embedded",
-    "AdditionalConfig": "config",
-    "Config": "config",
-    "ConnectionConfig": "config",
-    "ConnectionParams": "connect",
-    "ProtocolParams": "connect",
-    "Shard": "batch",
-    "Tenant": "schema",
-    "TenantActivityStatus": "schema",
-}
-
-
-def __getattr__(name: str) -> Any:
-    if name in deprs:
-        _Warnings.root_module_import(name, map_[name])
-        return getattr(sys.modules[f"{__name__}.{map_[name]}"], name)
-    raise AttributeError(f"module {__name__} has no attribute {name}")

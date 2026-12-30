@@ -67,10 +67,10 @@ def test_fail_to_connect_to_inactive_grpc_port() -> None:
 
 def test_fail_to_connect_with_bad_wcs_url() -> None:
     with pytest.raises(WeaviateStartUpError):
-        weaviate.connect_to_wcs(
+        weaviate.connect_to_weaviate_cloud(
             WCS_URL + "bad",
             auth_credentials=WCS_CREDS,
-        ).connect()
+        )
 
 
 @pytest.mark.parametrize(
@@ -159,10 +159,10 @@ def test_fail_to_connect_with_bad_custom_wcs_setup_rest_and_grpc() -> None:
         )
 
 
-def test_connect_to_wcs() -> None:
+def test_connect_to_weaviate_cloud() -> None:
     if WCS_CREDS.api_key == "":
         pytest.skip("No WCS_JOURNEY_KEY found.")
-    with weaviate.connect_to_wcs(
+    with weaviate.connect_to_weaviate_cloud(
         "https://piblpmmdsiknacjnm1ltla.c1.europe-west3.gcp.weaviate.cloud",
         auth_credentials=WCS_CREDS,
     ) as client:
@@ -481,7 +481,9 @@ async def test_async_client_as_context_manager() -> None:
 
 def test_connect_to_wrong_wcs() -> None:
     with pytest.raises(WeaviateStartUpError):
-        weaviate.connect_to_wcs("does-not-exist", auth_credentials=WCS_CREDS, skip_init_checks=True)
+        weaviate.connect_to_weaviate_cloud(
+            "does-not-exist", auth_credentials=WCS_CREDS, skip_init_checks=True
+        )
 
 
 def test_connect_to_wrong_local() -> None:
@@ -544,12 +546,7 @@ def test_client_with_extra_options(timeout: Union[Tuple[int, int], Timeout]) -> 
     additional_config = wvc.init.AdditionalConfig(timeout=timeout, trust_env=True)
 
     for client in [
-        weaviate.connect_to_wcs(
-            cluster_url=WCS_URL, auth_credentials=WCS_CREDS, additional_config=additional_config
-        ),
-        weaviate.connect_to_weaviate_cloud(
-            cluster_url=WCS_URL, auth_credentials=WCS_CREDS, additional_config=additional_config
-        ),
+        weaviate.connect_to_weaviate_cloud(WCS_URL, WCS_CREDS, None, additional_config, False),
         weaviate.connect_to_local(additional_config=additional_config),
         weaviate.connect_to_custom(
             http_secure=True,
@@ -599,9 +596,10 @@ async def test_async_client_with_extra_options() -> None:
 
 
 def test_client_error_for_wcs_without_auth() -> None:
-    with pytest.raises(weaviate.exceptions.AuthenticationFailedError) as e:
-        weaviate.connect_to_wcs(cluster_url=WCS_URL, auth_credentials=None)  # pyright: ignore
-        assert "wvc.init.Auth.api_key" in e.value.message
+    with pytest.raises(
+        weaviate.exceptions.AuthenticationFailedError, match=r"wvc\.init\.Auth\.api_key"
+    ):
+        weaviate.connect_to_weaviate_cloud(cluster_url=WCS_URL, auth_credentials=None)  # pyright: ignore
 
 
 def test_client_is_not_ready() -> None:
@@ -616,7 +614,7 @@ def test_client_is_not_ready() -> None:
 def test_client_is_ready() -> None:
     if WCS_CREDS.api_key == "":
         pytest.skip("No WCS_JOURNEY_KEY found.")
-    with weaviate.connect_to_wcs(
+    with weaviate.connect_to_weaviate_cloud(
         cluster_url=WCS_URL, auth_credentials=WCS_CREDS, skip_init_checks=True
     ) as client:
         assert client.is_ready()
@@ -644,7 +642,7 @@ def test_client_is_not_live() -> None:
 def test_client_is_live() -> None:
     if WCS_CREDS.api_key == "":
         pytest.skip("No WCS_JOURNEY_KEY found.")
-    with weaviate.connect_to_wcs(
+    with weaviate.connect_to_weaviate_cloud(
         cluster_url=WCS_URL, auth_credentials=WCS_CREDS, skip_init_checks=True
     ) as client:
         assert client.is_live()
