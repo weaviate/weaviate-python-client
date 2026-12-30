@@ -276,7 +276,7 @@ class _BatchGRPC(_BaseGRPC):
                 raise WeaviateInvalidInputError(f"Invalid reference: {ref}")
 
         for key, entry in data.items():
-            if not isinstance(entry, (list, str, bytes, bytearray)) and isinstance(entry, Sequence):
+            if not isinstance(entry, (str, bytes, bytearray)) and isinstance(entry, Sequence):
                 # Use the typed array fields instead of losing integer precision in Struct.
                 entry = _property_sequence_to_list(entry)
 
@@ -367,11 +367,16 @@ class _BatchGRPC(_BaseGRPC):
 
 
 def _property_sequence_to_list(values: Sequence[Any]) -> List[Any]:
-    # List encoding uses the first element to choose the numeric type. Keep (0, 1.5)
-    # on the floating-point path even when the first value is an integer.
-    if values and isinstance(values[0], int) and any(isinstance(v, float) for v in values):
+    # List encoding uses the first element to choose the numeric type. Keep [0, 1.5]
+    # and (0, 1.5) on the floating-point path even when the first value is an integer.
+    if (
+        values
+        and isinstance(values[0], int)
+        and not isinstance(values[0], bool)
+        and any(isinstance(v, float) for v in values)
+    ):
         return [float(v) for v in values]
-    return list(values)
+    return values if isinstance(values, list) else list(values)
 
 
 def _validate_props(props: Dict[str, Any], nested: bool = False) -> None:

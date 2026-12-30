@@ -35,9 +35,10 @@ def test_batch_array_properties(sequence: Callable[[list], Sequence]) -> None:
     assert list(tags.values) == ["one", "two"]
 
 
-def test_batch_mixed_numeric_tuple() -> None:
+@pytest.mark.parametrize("sequence", [list, tuple])
+def test_batch_mixed_numeric_sequence(sequence: Callable[[list], Sequence]) -> None:
     batch = _BatchGRPC(_ServerVersion(1, 40, 0), None, None)
-    obj = BatchObject(collection="Reading", properties={"scores": (0, 1.5)}, index=0)
+    obj = BatchObject(collection="Reading", properties={"scores": sequence([2, 1.5])}, index=0)
 
     (scores,) = batch.grpc_object(obj._to_internal()).properties.number_array_properties
-    assert struct.unpack("2d", scores.values_bytes) == (0.0, 1.5)
+    assert struct.unpack("2d", scores.values_bytes) == (2.0, 1.5)
