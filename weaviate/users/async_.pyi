@@ -1,8 +1,6 @@
 from datetime import datetime
 from typing import Dict, List, Literal, Optional, Union, overload
 
-from typing_extensions import deprecated
-
 from weaviate.connect.v4 import ConnectionAsync
 from weaviate.rbac.models import Role, RoleBase
 from weaviate.users.base import _BaseExecutor, _UsersDBExecutor, _UsersExecutor, _UsersOIDCExecutor
@@ -12,14 +10,11 @@ class _BaseAsync(_BaseExecutor[ConnectionAsync]):
     async def _get_roles_of_user(
         self, user_id: str, user_type: USER_TYPE, include_permissions: bool
     ) -> Union[Dict[str, Role], Dict[str, RoleBase]]: ...
-    async def _get_roles_of_user_deprecated(
-        self, user_id: str
-    ) -> Union[Dict[str, Role], Dict[str, RoleBase]]: ...
     async def _assign_roles_to_user(
-        self, roles: List[str], user_id: str, user_type: Optional[USER_TYPE]
+        self, roles: List[str], user_id: str, user_type: USER_TYPE
     ) -> None: ...
     async def _revoke_roles_from_user(
-        self, roles: Union[str, List[str]], user_id: str, user_type: Optional[USER_TYPE]
+        self, roles: Union[str, List[str]], user_id: str, user_type: USER_TYPE
     ) -> None: ...
 
 class _UsersOIDCAsync(_UsersOIDCExecutor[ConnectionAsync]):
@@ -68,18 +63,6 @@ class _UsersDBAsync(_UsersDBExecutor[ConnectionAsync]):
 
 class _UsersAsync(_UsersExecutor[ConnectionAsync]):
     async def get_my_user(self) -> OwnUser: ...
-    @deprecated(
-        "This method is deprecated and will be removed in Q4 25.\n                Please use `users.db.get_assigned_roles` and/or `users.oidc.get_assigned_roles` instead."
-    )
-    async def get_assigned_roles(self, user_id: str) -> Dict[str, Role]: ...
-    @deprecated(
-        "This method is deprecated and will be removed in Q4 25.\n                Please use `users.db.assign_roles` and/or `users.oidc.assign_roles` instead."
-    )
-    async def assign_roles(self, *, user_id: str, role_names: Union[str, List[str]]) -> None: ...
-    @deprecated(
-        "This method is deprecated and will be removed in Q4 25.\n                Please use `users.db.revoke_roles` and/or `users.oidc.revoke_roles` instead."
-    )
-    async def revoke_roles(self, *, user_id: str, role_names: Union[str, List[str]]) -> None: ...
     @property
     def oidc(self) -> _UsersOIDCAsync: ...
     @property

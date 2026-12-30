@@ -8,7 +8,9 @@ from _pytest.fixtures import SubRequest
 import weaviate
 from integration.conftest import ClientFactory, _sanitize_collection_name
 from weaviate.auth import Auth
-from weaviate.rbac.models import Role, RoleBase, UserTypes
+from weaviate.classes.rbac import Permissions, RoleScope
+from weaviate.exceptions import InsufficientPermissionsError
+from weaviate.rbac.models import RoleBase, UserTypes
 from weaviate.users.sync import _UsersDB
 
 RBAC_PORTS = (8092, 50063)
@@ -26,40 +28,44 @@ def test_own_user(client_factory: ClientFactory) -> None:
         assert user.user_id == "admin-user"
 
 
-def test_get_user_roles_deprecated(client_factory: ClientFactory) -> None:
-    with client_factory(ports=RBAC_PORTS, auth_credentials=RBAC_AUTH_CREDS) as client:
-        roles = client.users.get_assigned_roles("admin-user")
-        assert len(roles) > 0
-
-
 def test_get_user_roles_db(client_factory: ClientFactory) -> None:
     with client_factory(ports=RBAC_PORTS, auth_credentials=RBAC_AUTH_CREDS) as client:
+        # The fixture grants root through server config; other tests can change other grants.
         roles_base = client.users.db.get_assigned_roles(user_id="admin-user")
-        names = list(roles_base.keys())
-        assert len(roles_base) > 0
-        assert isinstance(roles_base[names[0]], RoleBase)
+        assert roles_base["root"] == RoleBase("root")
 
         roles = client.users.db.get_assigned_roles(user_id="admin-user", include_permissions=True)
-        assert len(roles) > 0
-        assert isinstance(roles[names[0]], Role)
+        assert roles["root"].permissions
 
 
-def test_get_user_roles_oidc(client_factory: ClientFactory) -> None:
+def test_get_user_roles_oidc(client_factory: ClientFactory, request: SubRequest) -> None:
     with client_factory(ports=RBAC_PORTS, auth_credentials=RBAC_AUTH_CREDS) as client:
-        roles_base = client.users.oidc.get_assigned_roles(user_id="admin-user")
-        names = list(roles_base.keys())
-        assert len(roles_base) > 0
-        assert isinstance(roles_base[names[0]], RoleBase)
+        role_name = _sanitize_collection_name(request.node.name)
+        role = client.roles.create(
+            role_name=role_name,
+            permissions=Permissions.roles(role="test", read=True, scope=RoleScope.ALL),
+        )
+        try:
+            client.users.oidc.assign_roles(user_id="admin-user", role_names=role_name)
+            roles_base = client.users.oidc.get_assigned_roles(user_id="admin-user")
+            assert roles_base[role_name] == RoleBase(role_name)
 
-        roles = client.users.oidc.get_assigned_roles(user_id="admin-user", include_permissions=True)
-        assert len(roles) > 0
-        assert isinstance(roles[names[0]], Role)
+            roles = client.users.oidc.get_assigned_roles(
+                user_id="admin-user", include_permissions=True
+            )
+            assert roles[role_name] == role
+            assert roles[role_name].roles_permissions
+        finally:
+            client.roles.delete(role_name)
 
 
 def test_get_user_with_no_roles(client_factory: ClientFactory) -> None:
     with client_factory(ports=RBAC_PORTS, auth_credentials=Auth.api_key("custom-key")) as client:
         user = client.users.get_my_user()
         assert len(user.roles) == 0
+        assert client.users.db.get_assigned_roles(user_id=user.user_id) == {}
+        with pytest.raises(InsufficientPermissionsError):
+            client.users.oidc.get_assigned_roles(user_id=user.user_id)
 
 
 def test_get_static_db_user(client_factory: ClientFactory) -> None:
