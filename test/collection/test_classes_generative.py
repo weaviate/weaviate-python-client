@@ -50,6 +50,21 @@ def test_generative_parameters_images_parsing(
         assert list(p.images) == [LOGO_ENCODED]
 
 
+@pytest.mark.parametrize("service", [None, ""], ids=["omitted", "empty"])
+def test_generative_config_aws_service_inheritance(service: str | None) -> None:
+    with pytest.warns(DeprecationWarning, match=r"`aws` is deprecated.*inherit"):
+        if service is None:
+            config = GenerativeConfig.aws(max_tokens=100)
+        else:
+            config = GenerativeConfig.aws(max_tokens=100, service=service)
+
+    actual = config._to_grpc(_GenerativeConfigRuntimeOptions(return_metadata=True))
+    assert actual == generative_pb2.GenerativeProvider(
+        return_metadata=True,
+        aws=generative_pb2.GenerativeAWS(service=service, max_tokens=100),
+    )
+
+
 @pytest.mark.parametrize(
     "actual,expected",
     [
@@ -263,7 +278,7 @@ def test_generative_parameters_images_parsing(
             ),
         ),
         (
-            GenerativeConfig.google(
+            GenerativeConfig.google_vertex(
                 api_endpoint="http://localhost:8080",
                 endpoint_id="12345678901234567890123456789012",
                 frequency_penalty=0.5,

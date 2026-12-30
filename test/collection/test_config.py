@@ -975,15 +975,16 @@ TEST_CONFIG_WITH_GENERATIVE = [
         },
     ),
     (
-        Configure.Generative.google(project_id="project"),
+        Configure.Generative.google_gemini(model="gemini-custom"),
         {
             "generative-palm": {
-                "projectId": "project",
+                "modelId": "gemini-custom",
+                "projectId": "",
             }
         },
     ),
     (
-        Configure.Generative.google(
+        Configure.Generative.google_vertex(
             project_id="project",
             api_endpoint="https://api.google.com",
             max_output_tokens=100,
@@ -1041,12 +1042,16 @@ TEST_CONFIG_WITH_GENERATIVE = [
         },
     ),
     (
-        Configure.Generative.aws(
-            model="cohere.command-light-text-v14",
-            region="us-east-1",
-            service="bedrock",
-            endpoint="custom-endpoint",
-            max_tokens=100,
+        # Preserve the raw JSON shape; Bedrock collection configuration does not accept an endpoint.
+        Configure.Generative.custom(
+            module_name="generative-aws",
+            module_config={
+                "model": "cohere.command-light-text-v14",
+                "region": "us-east-1",
+                "service": "bedrock",
+                "endpoint": "custom-endpoint",
+                "maxTokens": 100,
+            },
         ),
         {
             "generative-aws": {
@@ -1054,6 +1059,19 @@ TEST_CONFIG_WITH_GENERATIVE = [
                 "region": "us-east-1",
                 "service": "bedrock",
                 "endpoint": "custom-endpoint",
+                "maxTokens": 100,
+            }
+        },
+    ),
+    (
+        Configure.Generative.aws_bedrock(
+            model="amazon.nova-lite-v1:0", region="us-east-1", max_tokens=100
+        ),
+        {
+            "generative-aws": {
+                "model": "amazon.nova-lite-v1:0",
+                "region": "us-east-1",
+                "service": "bedrock",
                 "maxTokens": 100,
             }
         },
@@ -2424,7 +2442,14 @@ TEST_CONFIG_WITH_VECTORS_PARAMETERS = [
         },
     ),
     (
-        [Configure.Vectors.text2vec_gpt4all(name="test", source_properties=["prop"])],
+        [
+            Configure.Vectors.custom(
+                name="test",
+                module_name="text2vec-gpt4all",
+                module_config={"vectorizeClassName": True},
+                source_properties=["prop"],
+            )
+        ],
         {
             "test": {
                 "vectorizer": {
@@ -2453,7 +2478,7 @@ TEST_CONFIG_WITH_VECTORS_PARAMETERS = [
     ),
     (
         [
-            Configure.Vectors.text2vec_aws(
+            Configure.Vectors.text2vec_aws_bedrock(
                 name="test", region="us-east-1", source_properties=["prop"], model="model"
             )
         ],
@@ -2626,7 +2651,7 @@ TEST_CONFIG_WITH_VECTORS_PARAMETERS = [
     ),
     (
         [
-            Configure.Vectors.text2vec_google(
+            Configure.Vectors.text2vec_google_vertex(
                 name="test",
                 project_id="project",
                 source_properties=["prop"],

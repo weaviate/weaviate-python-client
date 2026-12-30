@@ -24,7 +24,6 @@ from pydantic import (
     model_validator,
 )
 from typing_extensions import TypeAlias
-from typing_extensions import deprecated as typing_deprecated
 
 from weaviate.collections.classes.config_base import (
     _ConfigBase,
@@ -1200,49 +1199,6 @@ class _Generative:
         )
 
     @staticmethod
-    @typing_deprecated(
-        "`google()`  is deprecated and will be removed after Q3 '26. Use a service-specific method instead, such as `google_vertex` or `google_gemini`."
-    )
-    def google(
-        project_id: str,
-        api_endpoint: Optional[str] = None,
-        max_output_tokens: Optional[int] = None,
-        model_id: Optional[str] = None,
-        temperature: Optional[float] = None,
-        top_k: Optional[int] = None,
-        top_p: Optional[float] = None,
-    ) -> GenerativeProvider:
-        """Create a `_GenerativeGoogleConfig` object for use when performing AI generation using the `generative-google` module.
-
-        See the [documentation](https://weaviate.io/developers/weaviate/model-providers/google/generative)
-        for detailed usage.
-
-        Args:
-            project_id: The PalM project ID to use.
-            api_endpoint: The API endpoint to use without a leading scheme such as `http://`. Defaults to `None`, which uses the server-defined default
-            max_output_tokens: The maximum number of tokens to generate. Defaults to `None`, which uses the server-defined default
-            model_id: The model ID to use. Defaults to `None`, which uses the server-defined default
-            temperature: The temperature to use. Defaults to `None`, which uses the server-defined default
-            top_k: The top K to use. Defaults to `None`, which uses the server-defined default
-            top_p: The top P to use. Defaults to `None`, which uses the server-defined default
-        """
-        return _GenerativeGoogleConfig(
-            apiEndpoint=api_endpoint,
-            region=None,
-            location=None,
-            maxOutputTokens=max_output_tokens,
-            modelId=model_id,
-            projectId=project_id,
-            endpointId=None,
-            temperature=temperature,
-            topK=top_k,
-            topP=top_p,
-            stopSequences=None,
-            frequencyPenalty=None,
-            presencePenalty=None,
-        )
-
-    @staticmethod
     def google_vertex(
         project_id: str,
         api_endpoint: Optional[str] = None,
@@ -1327,43 +1283,6 @@ class _Generative:
             stopSequences=None,
             frequencyPenalty=None,
             presencePenalty=None,
-        )
-
-    @staticmethod
-    @typing_deprecated(
-        "`aws` is deprecated and will be removed after Q3 '26. Use a service-specific method instead, such as `aws_bedrock`."
-    )
-    def aws(
-        model: Optional[str] = None,
-        region: str = "",  # cant have a non-default value after a default value, but we cant change the order for BC
-        endpoint: Optional[str] = None,
-        service: Union[AWSService, str] = "bedrock",
-        max_tokens: Optional[int] = None,
-    ) -> GenerativeProvider:
-        """Create a `_GenerativeAWSConfig` object for use when performing AI generation using the `generative-aws` module.
-
-        See the [documentation](https://weaviate.io/developers/weaviate/modules/reader-generator-modules/generative-aws)
-        for detailed usage.
-
-        Args:
-            model: The model to use, REQUIRED for service "bedrock".
-            max_tokens: The maximum number of tokens to generate. Defaults to `None`, which uses the server-defined default.
-            region: The AWS region to run the model from, REQUIRED.
-            endpoint: The model to use, REQUIRED for service "sagemaker".
-            service: The AWS service to use, options are "bedrock" and "sagemaker".
-        """
-        return _GenerativeAWSConfig(
-            model=model,
-            region=region,
-            service=service,
-            endpoint=endpoint,
-            temperature=None,
-            maxTokens=max_tokens,
-            targetModel=None,
-            targetVariant=None,
-            topK=None,
-            topP=None,
-            stopSequences=None,
         )
 
     @staticmethod
