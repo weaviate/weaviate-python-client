@@ -32,3 +32,19 @@ def test_server_ports_skip_gossip_port_when_next_port_is_taken(
     rejected_gossip = calls[1] - 1
     assert gossip != rejected_gossip
     assert data == gossip + 1
+
+
+def test_embedded_options_use_xdg_subdirectories(monkeypatch: pytest.MonkeyPatch, tmp_path) -> None:
+    monkeypatch.setenv("XDG_DATA_HOME", str(tmp_path / "data"))
+    monkeypatch.setenv("XDG_CACHE_HOME", str(tmp_path / "cache"))
+    options = embedded.EmbeddedOptions()
+    assert options.persistence_data_path == str(tmp_path / "data" / "weaviate")
+    assert options.binary_path == str(tmp_path / "cache" / "weaviate-embedded")
+
+
+def test_embedded_options_defaults_without_xdg(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("XDG_DATA_HOME", raising=False)
+    monkeypatch.delenv("XDG_CACHE_HOME", raising=False)
+    options = embedded.EmbeddedOptions()
+    assert options.persistence_data_path == embedded.DEFAULT_PERSISTENCE_DATA_PATH
+    assert options.binary_path == embedded.DEFAULT_BINARY_PATH

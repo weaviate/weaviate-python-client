@@ -13,7 +13,7 @@ import warnings
 import zipfile
 from abc import abstractmethod
 from contextlib import ExitStack
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Dict, Optional, Tuple
 
@@ -36,10 +36,24 @@ DEFAULT_GRPC_PORT = 50060
 WEAVIATE_VERSION = "1.40.2"
 
 
+def _xdg_path(env_var: str, subdir: str, default: str) -> str:
+    """Return `subdir` inside the XDG base directory in `env_var`, or `default` if it is unset."""
+    base = os.environ.get(env_var)
+    return str(Path(base) / subdir) if base else default
+
+
 @dataclass
 class EmbeddedOptions:
-    persistence_data_path: str = os.environ.get("XDG_DATA_HOME", DEFAULT_PERSISTENCE_DATA_PATH)
-    binary_path: str = os.environ.get("XDG_CACHE_HOME", DEFAULT_BINARY_PATH)
+    persistence_data_path: str = field(
+        default_factory=lambda: _xdg_path(
+            "XDG_DATA_HOME", "weaviate", DEFAULT_PERSISTENCE_DATA_PATH
+        )
+    )
+    binary_path: str = field(
+        default_factory=lambda: _xdg_path(
+            "XDG_CACHE_HOME", "weaviate-embedded", DEFAULT_BINARY_PATH
+        )
+    )
     version: str = WEAVIATE_VERSION
     port: int = DEFAULT_PORT
     hostname: str = "127.0.0.1"
