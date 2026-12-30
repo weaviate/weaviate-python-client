@@ -1,3 +1,5 @@
+import base64
+import io
 import unittest
 import uuid as uuid_lib
 from copy import deepcopy
@@ -12,6 +14,7 @@ from weaviate.exceptions import SchemaValidationException
 from weaviate.util import (
     _datetime_from_weaviate_str,
     _is_sub_schema,
+    file_encoder_b64,
     generate_uuid5,
     get_domain_from_weaviate_url,
     get_valid_uuid,
@@ -23,6 +26,17 @@ from weaviate.util import (
     is_weaviate_object_url,
     parse_version_string,
 )
+
+
+def test_file_encoder_handles_short_reads() -> None:
+    class ShortReader(io.BufferedReader):
+        def read(self, size: Optional[int] = -1, /) -> bytes:
+            return super().read(min(size, 4) if size is not None and size >= 0 else -1)
+
+    data = b"abcdefghij"
+    with ShortReader(io.BytesIO(data)) as stream:
+        assert file_encoder_b64(stream) == base64.b64encode(data).decode("ascii")
+
 
 schema_set = {
     "classes": [
