@@ -89,15 +89,6 @@ class _Warnings:
         )
 
     @staticmethod
-    def root_module_import(name: str, loc: str) -> None:
-        warnings.warn(
-            f"Dep010: Importing {name} from weaviate is deprecated. "
-            f"Import {name} from its module: weaviate.{loc}",
-            DeprecationWarning,
-            stacklevel=2,  # don't increase stacklevel, as this otherwise writes the auth-secrets into the log
-        )
-
-    @staticmethod
     def vector_index_config_in_config_update() -> None:
         warnings.warn(
             message="""Dep017: You are using the `vector_index_config` argument in the `collection.config.update()` method, which is deprecated.
@@ -179,16 +170,6 @@ class _Warnings:
         )
 
     @staticmethod
-    def named_vector_syntax_in_config_add_vector(name: str) -> None:
-        warnings.warn(
-            message=f"""Dep026: You are using the named vector syntax for vector {name}, e.g. `Configure.NamedVectors` in `collection.config.add_vector()`, which is deprecated.
-            Use `Configure.Vectors` or `Configure.MultiVectors` instead.`
-            """,
-            category=DeprecationWarning,
-            stacklevel=1,
-        )
-
-    @staticmethod
     def encoding_in_multi_vector_config() -> None:
         warnings.warn(
             message="""Dep026: You are using the `encoding` argument in `Configure.VectorIndex.MultiVectors.multi_vector()`, which is deprecated.
@@ -203,16 +184,6 @@ class _Warnings:
         warnings.warn(
             message="""Dep027: You are using the `multi_vector` argument in `Configure.VectorIndex.hnsw()`, which is deprecated.
             Use the `multi_vector` argument inside `Configure.MultiVectors.module()` instead.
-            """,
-            category=DeprecationWarning,
-            stacklevel=1,
-        )
-
-    @staticmethod
-    def min_occurrences_metric_deprecated() -> None:
-        warnings.warn(
-            message="""Dep028: You are using the `min_occurrences` argument in the `Metrics.text()` method, which is deprecated.
-            Use the `limit` argument instead.
             """,
             category=DeprecationWarning,
             stacklevel=1,

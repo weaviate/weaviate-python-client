@@ -1,16 +1,32 @@
 from datetime import timedelta
-from typing import Callable, Optional, Union
+from typing import Callable, Optional, Union, cast
 
 import pytest
 
 from test.collection.schema import multi_vector_schema
+from weaviate import WeaviateClient
+from weaviate.classes.config import Configure, VectorConfigCreate
 from weaviate.collections.classes.config import (
     ObjectTTLConfigUpdate,
     Reconfigure,
     RerankerProvider,
     _CollectionConfigUpdate,
 )
+from weaviate.connect import ConnectionParams
 from weaviate.exceptions import WeaviateInvalidInputError
+
+
+@pytest.mark.parametrize("as_list", [False, True], ids=["scalar", "list"])
+def test_add_vector_rejects_named_vectors(as_list: bool) -> None:
+    client = WeaviateClient(ConnectionParams.from_url("http://unreachable.invalid", 50051))
+    config = client.collections.use("Test").config
+    legacy = Configure.NamedVectors.none("extra")
+    vector_config = cast(
+        Union[VectorConfigCreate, list[VectorConfigCreate]], [legacy] if as_list else legacy
+    )
+
+    with pytest.raises(WeaviateInvalidInputError, match="vector_config"):
+        config.add_vector(vector_config=vector_config)
 
 
 @pytest.mark.parametrize(

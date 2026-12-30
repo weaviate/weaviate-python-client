@@ -1,8 +1,6 @@
 from concurrent.futures import ThreadPoolExecutor
 from typing import TYPE_CHECKING, Generic, List, Optional, Type, Union
 
-from typing_extensions import deprecated as typing_deprecated
-
 from weaviate.collections.batch.async_ import _BatchBaseAsync
 from weaviate.collections.batch.base import (
     _BatchBase,
@@ -28,7 +26,6 @@ from weaviate.collections.classes.types import Properties
 from weaviate.connect.v4 import ConnectionAsync, ConnectionSync
 from weaviate.exceptions import UnexpectedStatusCodeError, WeaviateUnsupportedFeatureError
 from weaviate.types import UUID, VECTORS
-from weaviate.util import docstring_deprecated
 
 if TYPE_CHECKING:
     from weaviate.collections.config import _ConfigCollection
@@ -287,18 +284,6 @@ class _BatchCollectionWrapper(Generic[Properties], _BatchWrapper):
         self._batch_mode = _RateLimitedBatching(requests_per_minute)
         return self.__create_batch_and_reset(_BatchCollection)
 
-    @docstring_deprecated(
-        details="Use the 'stream' method instead. This method will be removed in 4.21.0",
-        deprecated_in="4.20.0",
-    )
-    @typing_deprecated("Use the 'stream' method instead. This method will be removed in 4.21.0")
-    def experimental(
-        self,
-        *,
-        concurrency: Optional[int] = None,
-    ) -> CollectionBatchingContextManager[Properties]:
-        return self.stream(concurrency=concurrency)
-
     def stream(
         self,
         *,
@@ -348,16 +333,6 @@ class _BatchCollectionWrapperAsync(Generic[Properties], _BatchWrapperAsync):
                 tenant=self.__tenant,
             )
         )
-
-    @docstring_deprecated(
-        details="Use the 'stream' method instead. This method will be removed in 4.21.0",
-        deprecated_in="4.20.0",
-    )
-    @typing_deprecated("Use the 'stream' method instead. This method will be removed in 4.21.0")
-    def experimental(
-        self,
-    ) -> CollectionBatchingContextManagerAsync[Properties]:
-        return self.stream()
 
     def stream(
         self,

@@ -1,7 +1,5 @@
 from typing import Dict, List, Literal, Optional, Union, overload
 
-from typing_extensions import deprecated
-
 from weaviate.collections.classes.config import (
     CollectionConfig,
     CollectionConfigSimple,
@@ -17,10 +15,7 @@ from weaviate.collections.classes.config import (
     ShardStatus,
     ShardTypes,
 )
-from weaviate.collections.classes.config_named_vectors import (
-    _NamedVectorConfigCreate,
-    _NamedVectorConfigUpdate,
-)
+from weaviate.collections.classes.config_named_vectors import _NamedVectorConfigUpdate
 from weaviate.collections.classes.config_object_ttl import ObjectTTLConfigUpdate
 from weaviate.collections.classes.config_vector_index import (
     VectorIndexConfigDynamicUpdate,
@@ -79,14 +74,6 @@ class _ConfigCollection(_ConfigCollectionExecutor[ConnectionSync]):
     def add_reference(
         self, ref: Union[ReferenceProperty, ReferencePropertyMultiTarget]
     ) -> None: ...
-    @overload
-    @deprecated(
-        "Using `Configure.NamedVectors` in `vector_config` is deprecated. Instead, use `Configure.Vectors` or `Configure.MultiVectors`."
-    )
-    def add_vector(
-        self, *, vector_config: Union[_NamedVectorConfigCreate, List[_NamedVectorConfigCreate]]
-    ) -> None: ...
-    @overload
     def add_vector(
         self, *, vector_config: Union[VectorConfigCreate, List[VectorConfigCreate]]
     ) -> None: ...

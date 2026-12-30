@@ -820,12 +820,23 @@ def test_role_scope(client_factory: ClientFactory, scope: RoleScope, request: Su
             client.roles.delete(role_name)
 
 
-def test_get_assigned_users(client_factory: ClientFactory) -> None:
+def test_get_assigned_users(client_factory: ClientFactory, request: SubRequest) -> None:
     with client_factory(ports=RBAC_PORTS, auth_credentials=RBAC_AUTH_CREDS) as client:
-        client.users.assign_roles(user_id="admin-user", role_names="viewer")
-        assigned_users = client.roles.get_assigned_user_ids("viewer")
-        assert len(assigned_users) == 1
-        assert assigned_users[0] == "admin-user"
+        role_name = _sanitize_collection_name(request.node.name)
+        client.roles.create(
+            role_name=role_name, permissions=Permissions.roles(role="test", read=True)
+        )
+        try:
+            client.users.db.assign_roles(user_id="admin-user", role_names=role_name)
+            client.users.oidc.assign_roles(user_id="admin-user", role_names=role_name)
+            assignments = client.roles.get_user_assignments(role_name)
+            assert len(assignments) == 2
+            assert {(assignment.user_id, assignment.user_type) for assignment in assignments} == {
+                ("admin-user", UserTypes.DB_STATIC),
+                ("admin-user", UserTypes.OIDC),
+            }
+        finally:
+            client.roles.delete(role_name)
 
 
 def test_get_assigned_users_db(client_factory: ClientFactory, request: SubRequest) -> None:
@@ -851,6 +862,7 @@ def test_get_assigned_users_db(client_factory: ClientFactory, request: SubReques
         client.users.db.revoke_roles(user_id=names, role_names=names)
         assigned_users = client.roles.get_user_assignments(names)
         assert len(assigned_users) == 1
+        assert assigned_users[0].user_id == names
         assert assigned_users[0].user_type == UserTypes.OIDC
 
         client.roles.delete(names)

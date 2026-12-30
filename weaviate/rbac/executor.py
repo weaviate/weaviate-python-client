@@ -3,7 +3,6 @@ import json
 from typing import Dict, Generic, List, Optional, Sequence, Union, cast
 
 from httpx import Response
-from typing_extensions import deprecated
 
 from weaviate.connect import executor
 from weaviate.connect.v4 import (
@@ -98,24 +97,6 @@ class _RolesExecutor(Generic[ConnectionType]):
             status_codes=_ExpectedStatusCodes(ok_in=[200], error="Get roles"),
         )
 
-    @deprecated(
-        """This method is deprecated and will be removed in Q4 25. Please use `users.get_my_user()` instead."""
-    )
-    def get_current_roles(self) -> executor.Result[List[Role]]:
-        # TODO: Add documentation here and this method to the stubs plus tests
-        path = "/authz/users/own-roles"
-
-        def resp(res: Response) -> List[Role]:
-            return [Role._from_weaviate_role(role) for role in cast(List[WeaviateRole], res.json())]
-
-        return executor.execute(
-            response_callback=resp,
-            method=self._connection.get,
-            path=path,
-            error_msg="Could not get roles",
-            status_codes=_ExpectedStatusCodes(ok_in=[200], error="Get own roles"),
-        )
-
     def exists(self, role_name: str) -> executor.Result[bool]:
         """Check if a role exists.
 
@@ -200,13 +181,14 @@ class _RolesExecutor(Generic[ConnectionType]):
         )
 
     def get_user_assignments(self, role_name: str) -> executor.Result[List[UserAssignment]]:
-        """Get the ids and usertype of users that have been assigned this role.
+        """List the users assigned to this role.
 
         Args:
-            role_name: The role to get the users for.
+            role_name: The role to list assignments for.
 
         Returns:
-            A list of Assignments.
+            A list of `UserAssignment` objects with each user's ID and type. A DB user
+            and an OIDC user with the same ID appear as separate assignments.
         """
         path = f"/authz/roles/{role_name}/user-assignments"
 
@@ -253,34 +235,6 @@ class _RolesExecutor(Generic[ConnectionType]):
             path=path,
             error_msg=f"Could not get groups of role {role_name}",
             status_codes=_ExpectedStatusCodes(ok_in=[200], error="Get groups of role"),
-        )
-
-    @deprecated(
-        """This method is deprecated and will be removed in Q4 25. Please use `roles.get_user_assignments` instead."""
-    )
-    def get_assigned_user_ids(
-        self,
-        role_name: str,
-    ) -> executor.Result[List[str]]:
-        """Get the ids of user that have been assigned this role.
-
-        Args:
-            role_name: The role to get the users for.
-
-        Returns:
-            A list of ids.
-        """
-        path = f"/authz/roles/{role_name}/users"
-
-        def resp(res: Response) -> List[str]:
-            return cast(List[str], res.json())
-
-        return executor.execute(
-            response_callback=resp,
-            method=self._connection.get,
-            path=path,
-            error_msg=f"Could not get users of role {role_name}",
-            status_codes=_ExpectedStatusCodes(ok_in=[200], error="Get users of role"),
         )
 
     def delete(

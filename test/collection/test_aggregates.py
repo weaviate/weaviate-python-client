@@ -47,3 +47,14 @@ async def test_bad_aggregate_inputs(connection: ConnectionV4) -> None:
 def test_text_metrics_request_top_occurrences(kwargs: dict, top_occurences: bool) -> None:
     text = Metrics("text").text(**kwargs).to_grpc().text
     assert text.top_occurences is top_occurences
+
+
+@pytest.mark.parametrize("limit", [None, 0, 2])
+def test_text_metrics_fourth_positional_limit_preserves_protobuf_presence(
+    limit: int | None,
+) -> None:
+    text = Metrics("text").text(False, False, True, limit).to_grpc().text
+
+    assert text.HasField("top_occurences_limit") is (limit is not None)
+    if limit is not None:
+        assert text.top_occurences_limit == limit

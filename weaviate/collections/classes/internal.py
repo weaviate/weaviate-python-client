@@ -742,16 +742,8 @@ GenerativeReturnType = Union[
     GenerativeReturn[TProperties, CrossReferences],
 ]
 
-# The way in which generic type aliases work requires that all the generic arguments
-# are listed first and in the order of their appearance in the typealias.
-# GenerativeNearMediaReturn[Properties, References, TProperties, TReferences] is the intended use and so
-# these four generics appear first. All others resolve afterwards correctly
-GenerativeNearMediaReturnType = Union[
-    GenerativeReturnType[Properties, References, TProperties, TReferences],
-    GenerativeGroupByReturnType[Properties, References, TProperties, TReferences],
-]
-"""@Deprecated: Use `GenerativeSearchReturnType` instead."""
-
+# Generic aliases take their type parameters in order of first appearance.
+# Keep Properties, References, TProperties, TReferences in that order.
 GenerativeSearchReturnType = Union[
     GenerativeReturnType[Properties, References, TProperties, TReferences],
     GenerativeGroupByReturnType[Properties, References, TProperties, TReferences],

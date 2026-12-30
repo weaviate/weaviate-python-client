@@ -104,7 +104,7 @@ Importing `weaviate_client_web` before `weaviate` is equivalent.
 | API-key auth (`Auth.api_key`)                             | header          | Yes |
 | OIDC auth (`client_credentials` / `client_password` / `bearer_token`) | REST | Untested: token refresh runs on an asyncio task (no threads) |
 | Bulk insert: `collection.data.insert_many()`              | unary gRPC      | Yes, the bulk path under Pyodide |
-| `batch.stream()` / `batch.experimental()` (BatchStream)  | bidi streaming  | No: grpc-web has no bidirectional streaming; raises at once, use `insert_many()` |
+| `batch.stream()` (BatchStream)                           | bidi streaming  | No: grpc-web has no bidirectional streaming; raises at once, use `collection.data.insert_many()` |
 | `batch.dynamic()` / `fixed_size()` / `rate_limit()`      | sync-client API | No: sync client only |
 | Embedded Weaviate (`use_async_with_embedded`)            | subprocess      | No: raises "not supported under WebAssembly/Pyodide" |
 | Synchronous client                                       | —               | No: async only |
