@@ -293,6 +293,7 @@ class _BaseGRPC:
             mmr=base_search_pb2.Selection.MMR(
                 limit=diversity_selection.limit,
                 balance=diversity_selection.balance,
+                min_distance=diversity_selection.min_distance,
             )
         )
 

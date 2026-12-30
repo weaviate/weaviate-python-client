@@ -35,6 +35,7 @@ def test_hybrid_near_vector_sets_top_level_selection() -> None:
     mmr = req.hybrid_search.selection.mmr
     assert mmr.limit == 7
     assert mmr.balance == 0.0
+    assert not mmr.HasField("min_distance")
     assert not req.hybrid_search.near_vector.HasField("selection")
 
 
@@ -58,3 +59,27 @@ def test_hybrid_without_selection_leaves_it_unset() -> None:
         limit=5,
     )
     assert not req.hybrid_search.HasField("selection")
+
+
+def test_hybrid_selection_sets_min_distance() -> None:
+    req = _builder().hybrid(
+        query=None,
+        vector=HybridVector.near_vector(vector=[1.0, 0.0, 0.0]),
+        diversity_selection=Diversity.mmr(limit=3, balance=1.0, min_distance=0.25),
+        limit=3,
+    )
+    mmr = req.hybrid_search.selection.mmr
+    assert mmr.limit == 3
+    assert mmr.balance == 1.0
+    assert mmr.min_distance == 0.25
+
+
+def test_near_vector_selection_sets_min_distance() -> None:
+    req = _builder().near_vector(
+        near_vector=[1.0, 0.0, 0.0],
+        diversity_selection=Diversity.mmr(limit=3, min_distance=0.25),
+    )
+    mmr = req.near_vector.selection.mmr
+    assert mmr.limit == 3
+    assert not mmr.HasField("balance")
+    assert mmr.min_distance == 0.25
