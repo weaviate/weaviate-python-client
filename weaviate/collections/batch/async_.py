@@ -215,13 +215,13 @@ class _BatchBaseAsync:
         self.__is_stopped.set()
 
     async def __put(self, req: _BatchStreamRequest | None):
-        try:
-            await asyncio.wait_for(self.__reqs.put(req), timeout=1)
-            return True
-        except asyncio.TimeoutError:
-            if self.__bg_exception is not None or self.__shutdown_loop.is_set():
-                return False
-            return await self.__put(req)
+        while True:
+            try:
+                await asyncio.wait_for(self.__reqs.put(req), timeout=1)
+                return True
+            except asyncio.TimeoutError:
+                if self.__bg_exception is not None or self.__shutdown_loop.is_set():
+                    return False
 
     async def __loop(self) -> None:
         refresh_time: float = 0.01
