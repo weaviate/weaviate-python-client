@@ -210,7 +210,7 @@ class _EmbeddedBase:
         while self.is_listening() is False and retries > 0:
             time.sleep(sleep_interval)
             retries -= 1
-        if retries == 0:
+        if not self.is_listening():
             raise WeaviateStartUpError(
                 f"Embedded DB did not start listening on port {self.options.port} within {seconds} seconds"
             )
@@ -388,17 +388,17 @@ class EmbeddedV4(_EmbeddedBase):
         up = self.__is_listening()
         if up[0] and up[1]:
             raise WeaviateStartUpError(
-                f"Embedded DB did not start because processes are already listening on ports http:{self.options.port} and grpc:{self.grpc_port}"
-                f"use weaviate.connect_to_local(port={self.options.port}, grpc_port={self.options.grpc_port}) to connect to the existing instance"
+                f"Embedded DB did not start because processes are already listening on ports http:{self.options.port} and grpc:{self.grpc_port}. "
+                f"Use weaviate.connect_to_local(port={self.options.port}, grpc_port={self.options.grpc_port}) to connect to the existing instance"
             )
         elif up[0] and not up[1]:
             raise WeaviateStartUpError(
-                f"Embedded DB did not start because a process is already listening on port http:{self.options.port}"
-                "look for another free port for the HTTP connection to you embedded instance"
+                f"Embedded DB did not start because a process is already listening on port http:{self.options.port}. "
+                "Look for another free port for the HTTP connection to your embedded instance"
             )
         elif up[1] and not up[0]:
             raise WeaviateStartUpError(
-                f"Embedded DB did not start because a process is already listening on port grpc:{self.grpc_port}"
-                "look for another free port for the gRPC connection to your embedded instance"
+                f"Embedded DB did not start because a process is already listening on port grpc:{self.grpc_port}. "
+                "Look for another free port for the gRPC connection to your embedded instance"
             )
         super().start()
