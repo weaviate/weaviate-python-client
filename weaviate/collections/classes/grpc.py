@@ -398,7 +398,8 @@ def _decay_duration_to_str(val: Union[str, timedelta]) -> str:
             return f"{int(total_seconds // 60)}m"
         if total_seconds == int(total_seconds):
             return f"{int(total_seconds)}s"
-        return f"{total_seconds}s"
+        # The server accepts decimal durations, not exponents such as "1e-06s".
+        return f"{total_seconds:.6f}".rstrip("0") + "s"
     return val
 
 
