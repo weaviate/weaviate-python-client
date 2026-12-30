@@ -8,7 +8,6 @@ from weaviate.collections.batch.grpc_batch import _validate_props
 from weaviate.collections.classes.batch import (
     MAX_STORED_RESULTS,
     BatchObject,
-    BatchObjectReturn,
     BatchReference,
     BatchReferenceReturn,
     ErrorObject,
@@ -16,6 +15,7 @@ from weaviate.collections.classes.batch import (
 )
 from weaviate.connect import ConnectionParams
 from weaviate.exceptions import WeaviateInsertInvalidPropertyError, WeaviateUnsupportedFeatureError
+from weaviate.outputs.batch import BatchObjectReturn
 from weaviate.util import _ServerVersion
 
 
@@ -82,10 +82,14 @@ def test_rate_limited_batching_sleep_time_uses_previous_batch_size(
     ) == pytest.approx(expected_sleep_time)
 
 
+def test_batch_object_return_rejects_positional_response_list() -> None:
+    with pytest.raises(TypeError):
+        BatchObjectReturn([uuid.uuid4()])  # type: ignore[call-arg, arg-type]
+
+
 def test_batch_object_return_add() -> None:
     lhs_uuids = [uuid.uuid4() for _ in range(MAX_STORED_RESULTS)]
     lhs = BatchObjectReturn(
-        _all_responses=lhs_uuids,
         elapsed_seconds=0.1,
         errors={},
         has_errors=False,
@@ -93,7 +97,6 @@ def test_batch_object_return_add() -> None:
     )
     rhs_uuids = [uuid.uuid4() for _ in range(2)]
     rhs = BatchObjectReturn(
-        _all_responses=rhs_uuids,
         elapsed_seconds=0.1,
         errors={},
         has_errors=False,
@@ -103,7 +106,6 @@ def test_batch_object_return_add() -> None:
         },
     )
     result = lhs + rhs
-    assert len(result.all_responses) == MAX_STORED_RESULTS
     assert len(result.uuids) == MAX_STORED_RESULTS
     assert result.uuids == {
         idx + len(rhs_uuids): v
@@ -113,15 +115,15 @@ def test_batch_object_return_add() -> None:
 
 def test_batch_object_return_has_errors_when_constructed_with_errors() -> None:
     err = _error_object(0)
-    result = BatchObjectReturn(_all_responses=[err], errors={0: err})
+    result = BatchObjectReturn(errors={0: err})
     assert result.has_errors
 
 
 def test_batch_object_return_add_sets_has_errors() -> None:
     err = _error_object(1)
     result = BatchObjectReturn()
-    result += BatchObjectReturn(_all_responses=[uuid.uuid4()], uuids={0: uuid.uuid4()})
-    result += BatchObjectReturn(_all_responses=[err], errors={1: err})
+    result += BatchObjectReturn(uuids={0: uuid.uuid4()})
+    result += BatchObjectReturn(errors={1: err})
     assert result.has_errors
     assert len(result.errors) == 1
 
@@ -129,7 +131,7 @@ def test_batch_object_return_add_sets_has_errors() -> None:
 def test_batch_object_return_has_no_errors_when_all_succeed() -> None:
     uid = uuid.uuid4()
     result = BatchObjectReturn()
-    result += BatchObjectReturn(_all_responses=[uid], uuids={0: uid})
+    result += BatchObjectReturn(uuids={0: uid})
     assert not result.has_errors
 
 

@@ -291,7 +291,6 @@ async def test_batch_one_hundred_thousand_objects_async_collection(
     end = time.time()
     print(f"Time taken to add {nr_objects} objects: {end - start} seconds")
     assert len(col.batch.results.objs.errors) == 0
-    assert len(col.batch.results.objs.all_responses) == nr_objects
     assert len(col.batch.results.objs.uuids) == nr_objects
     assert await col.length() == nr_objects
     assert col.batch.results.objs.has_errors is False
@@ -314,7 +313,6 @@ async def test_ingest_one_hundred_thousand_data_objects_async(
     end = time.time()
     print(f"Time taken to add {nr_objects} objects: {end - start} seconds")
     assert len(results.errors) == 0
-    assert len(results.all_responses) == nr_objects
     assert len(results.uuids) == nr_objects
     assert await col.length() == nr_objects
     assert results.has_errors is False
@@ -336,7 +334,6 @@ def test_ingest_one_hundred_thousand_data_objects(
     end = time.time()
     print(f"Time taken to add {nr_objects} objects: {end - start} seconds")
     assert len(results.errors) == 0
-    assert len(results.all_responses) == nr_objects
     assert len(results.uuids) == nr_objects
     assert len(col) == nr_objects
     assert results.has_errors is False

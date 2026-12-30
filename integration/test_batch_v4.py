@@ -450,7 +450,6 @@ def test_add_ten_thousand_data_objects(
     end = time.time()
     print(f"Time taken to add {nr_objects} objects: {end - start} seconds")
     assert len(client.batch.results.objs.errors) == 0
-    assert len(client.batch.results.objs.all_responses) == nr_objects
     assert len(client.batch.results.objs.uuids) == nr_objects
     assert len(client.collections.use(name)) == nr_objects
     assert client.batch.results.objs.has_errors is False
@@ -608,7 +607,7 @@ def test_add_1000_tenant_objects_with_async_indexing_and_wait_for_only_one(
                 tenant=tenants[0].name if i < 1000 else tenants[1].name,
             )
     assert len(client.batch.failed_objects) == 0
-    assert len(client.batch.results.objs.all_responses) == 1001
+    assert len(client.batch.results.objs.uuids) == nr_objects
     client.batch.wait_for_vector_indexing(shards=[Shard(collection=name, tenant=tenants[0].name)])
     for tenant in tenants:
         ret = collection.with_tenant(tenant.name).aggregate.over_all(total_count=True)
@@ -726,7 +725,6 @@ def test_number_of_stored_results_in_batch(client_factory: ClientFactory) -> Non
         for i in range(99999):
             batch.add_object(properties={"name": str(i)}, collection=name)
 
-    assert len(client.batch.results.objs.all_responses) == 99999
     assert len(client.batch.results.objs.errors) == 0
     assert len(client.batch.results.objs.uuids) == 99999
     assert sorted(client.batch.results.objs.uuids.keys()) == list(range(99999))
@@ -735,7 +733,6 @@ def test_number_of_stored_results_in_batch(client_factory: ClientFactory) -> Non
         for i in range(100001):
             batch.add_object(properties={"name": str(i)}, collection=name)
 
-    assert len(client.batch.results.objs.all_responses) == 100000
     assert len(client.batch.results.objs.errors) == 0
     assert len(client.batch.results.objs.uuids) == 100000
     assert sorted(client.batch.results.objs.uuids.keys()) == list(range(1, 100001))
@@ -752,7 +749,6 @@ def test_uuids_keys_and_original_index(client_factory: ClientFactory) -> None:
         for obj in objs:
             batch.add_object(uuid=obj[0], properties=obj[1], collection=name)
 
-    assert len(client.batch.results.objs.all_responses) == 100
     assert len(client.batch.results.objs.errors) == 0
     assert len(client.batch.results.objs.uuids) == 100
 
@@ -840,7 +836,6 @@ async def test_add_one_hundred_thousand_objects_async_client(
     end = time.time()
     print(f"Time taken to add {nr_objects} objects: {end - start} seconds")
     assert len(client.batch.results.objs.errors) == 0
-    assert len(client.batch.results.objs.all_responses) == nr_objects
     assert len(client.batch.results.objs.uuids) == nr_objects
     assert await client.collections.use(name).length() == nr_objects
     assert client.batch.results.objs.has_errors is False
@@ -871,7 +866,6 @@ def test_add_one_hundred_thousand_objects_sync_client(
     end = time.time()
     print(f"Time taken to add {nr_objects} objects: {end - start} seconds")
     assert len(client.batch.results.objs.errors) == 0
-    assert len(client.batch.results.objs.all_responses) == nr_objects
     assert len(client.batch.results.objs.uuids) == nr_objects
     assert len(client.collections.use(name)) == nr_objects
     assert client.batch.results.objs.has_errors is False
