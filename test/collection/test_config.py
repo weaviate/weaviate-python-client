@@ -134,7 +134,7 @@ TEST_CONFIG_WITH_VECTORIZER_PARAMETERS = [
         {
             "multi2vec-voyageai": {
                 "model": "voyage-multimodal-3",
-                "truncation": False,
+                "truncate": False,
                 "baseURL": "https://api.voyageai.com/",
             }
         },
@@ -2813,7 +2813,7 @@ TEST_CONFIG_WITH_VECTORS_PARAMETERS = [
                 "vectorizer": {
                     "multi2vec-voyageai": {
                         "model": "voyage-multimodal-3.5",
-                        "truncation": True,
+                        "truncate": True,
                         "baseURL": "https://api.voyageai.com/",
                     }
                 },
@@ -2837,7 +2837,7 @@ TEST_CONFIG_WITH_VECTORS_PARAMETERS = [
                 "vectorizer": {
                     "multi2vec-voyageai": {
                         "model": "voyage-multimodal-3.5",
-                        "truncation": True,
+                        "truncate": True,
                         "textFields": ["text"],
                         "imageFields": ["image"],
                         "videoFields": ["video"],
