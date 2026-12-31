@@ -461,8 +461,9 @@ class _DataCollectionExecutor(Generic[ConnectionType, Properties]):
                 to_uuid=None,  # not relevant here, this entry is only needed for the batch module
                 index=idx,
             )
-            for idx, ref in enumerate(refs)
-            for beacon in ref._to_beacons()
+            for idx, (ref, beacon) in enumerate(
+                (ref, beacon) for ref in refs for beacon in ref._to_beacons()
+            )
         ]
         return self.__batch_rest.references(self._connection, references=list(batch))
 

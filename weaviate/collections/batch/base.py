@@ -767,8 +767,7 @@ class _BatchBase:
                 )
             except Exception as e:
                 errors_ref = {
-                    idx: ErrorReference(message=repr(e), reference=ref)
-                    for idx, ref in enumerate(refs)
+                    ref.index: ErrorReference(message=repr(e), reference=ref) for ref in refs
                 }
                 response_ref = BatchReferenceReturn(
                     elapsed_seconds=time.time() - start,
