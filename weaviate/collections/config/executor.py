@@ -229,6 +229,16 @@ class _ConfigCollectionExecutor(Generic[ConnectionType]):
                 str(self._connection._weaviate_version),
                 "1.37.0",
             )
+        if (
+            inverted_index_config is not None
+            and inverted_index_config.tokenizerUserDict is not None
+            and not self._connection._weaviate_version.is_at_least(1, 34, 1)
+        ):
+            raise WeaviateUnsupportedFeatureError(
+                "InvertedIndexConfig tokenizer_user_dict",
+                str(self._connection._weaviate_version),
+                "1.34.1",
+            )
         try:
             config = _CollectionConfigUpdate(
                 description=description,

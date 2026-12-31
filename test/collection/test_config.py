@@ -12,6 +12,7 @@ from weaviate.collections.classes.config import (
     ReferenceProperty,
     StopwordsPreset,
     Tokenization,
+    TokenizerUserDictConfigCreate,
     Vectorizers,
     _AsyncReplicationConfig,
     _CollectionConfigCreate,
@@ -3477,6 +3478,104 @@ class TestInvertedIndexStopwordPresets:
         }
         merged = rc.merge_with_existing(existing)
         assert merged["stopwordPresets"] == {"fr": ["le", "la"]}
+
+
+class TestInvertedIndexTokenizerUserDict:
+    JA_WIRE = {
+        "tokenizer": "kagome_ja",
+        "replacements": [
+            {"source": "Weaviate", "target": "We Aviate"},
+            {"source": "東京スカイツリー", "target": "東京 スカイツリー"},
+        ],
+    }
+    KR_WIRE = {
+        "tokenizer": "kagome_kr",
+        "replacements": [{"source": "위비에이트", "target": "위비 에이트"}],
+    }
+
+    @staticmethod
+    def _ja() -> TokenizerUserDictConfigCreate:
+        return Configure.tokenizer_user_dict(
+            tokenizer=Tokenization.KAGOME_JA,
+            replacements={"Weaviate": "We Aviate", "東京スカイツリー": "東京 スカイツリー"},
+        )
+
+    @staticmethod
+    def _kr() -> TokenizerUserDictConfigCreate:
+        return Configure.tokenizer_user_dict(
+            tokenizer=Tokenization.KAGOME_KR,
+            replacements={"위비에이트": "위비 에이트"},
+        )
+
+    def test_configure_inverted_index_with_tokenizer_user_dict(self) -> None:
+        out = Configure.inverted_index(tokenizer_user_dict=[self._ja(), self._kr()])._to_dict()
+        # Replacement order follows the dict's insertion order.
+        assert out["tokenizerUserDict"] == [self.JA_WIRE, self.KR_WIRE]
+
+    def test_tokenizer_is_sent_as_plain_string(self) -> None:
+        out = Configure.inverted_index(tokenizer_user_dict=[self._ja()])._to_dict()
+        assert type(out["tokenizerUserDict"][0]["tokenizer"]) is str
+
+    def test_tokenizer_user_dict_accepts_string_tokenizer(self) -> None:
+        user_dict = Configure.tokenizer_user_dict(tokenizer="kagome_ja", replacements={})  # type: ignore[arg-type]
+        assert user_dict._to_dict() == {"tokenizer": "kagome_ja", "replacements": []}
+
+    def test_configure_inverted_index_without_tokenizer_user_dict_omits_key(self) -> None:
+        assert "tokenizerUserDict" not in Configure.inverted_index()._to_dict()
+
+    def test_reconfigure_tokenizer_user_dict_is_configure_tokenizer_user_dict(self) -> None:
+        assert (
+            Reconfigure.tokenizer_user_dict(
+                tokenizer=Tokenization.KAGOME_JA,
+                replacements={"Weaviate": "We Aviate", "東京スカイツリー": "東京 スカイツリー"},
+            )
+            == self._ja()
+        )
+
+    def test_reconfigure_inverted_index_merges_tokenizer_user_dict(self) -> None:
+        rc = Reconfigure.inverted_index(tokenizer_user_dict=[self._ja()])
+        existing = {
+            "stopwords": {"preset": "en", "additions": None, "removals": None},
+            "bm25": {"b": 0.75, "k1": 1.2},
+            "cleanupIntervalSeconds": 60,
+        }
+        merged = rc.merge_with_existing(existing)
+        # Serialized to plain dicts: the merged schema is sent to the server as-is.
+        assert merged["tokenizerUserDict"] == [self.JA_WIRE]
+        # other fields untouched
+        assert merged["stopwords"]["preset"] == "en"
+        assert merged["bm25"]["b"] == 0.75
+
+    def test_reconfigure_inverted_index_replaces_existing_tokenizer_user_dict(self) -> None:
+        rc = Reconfigure.inverted_index(tokenizer_user_dict=[self._kr()])
+        existing = {
+            "stopwords": {"preset": "en", "additions": None, "removals": None},
+            "tokenizerUserDict": [self.JA_WIRE],
+        }
+        merged = rc.merge_with_existing(existing)
+        assert merged["tokenizerUserDict"] == [self.KR_WIRE]
+
+    def test_reconfigure_inverted_index_with_empty_tokenizer_user_dict_sends_empty_list(
+        self,
+    ) -> None:
+        rc = Reconfigure.inverted_index(tokenizer_user_dict=[])
+        existing = {
+            "stopwords": {"preset": "en", "additions": None, "removals": None},
+            "tokenizerUserDict": [self.JA_WIRE],
+        }
+        assert rc.merge_with_existing(existing)["tokenizerUserDict"] == []
+
+    def test_reconfigure_inverted_index_without_tokenizer_user_dict_leaves_existing(
+        self,
+    ) -> None:
+        rc = Reconfigure.inverted_index(bm25_b=0.7, bm25_k1=1.1)
+        existing = {
+            "stopwords": {"preset": "en", "additions": None, "removals": None},
+            "bm25": {"b": 0.75, "k1": 1.2},
+            "tokenizerUserDict": [self.JA_WIRE],
+        }
+        merged = rc.merge_with_existing(existing)
+        assert merged["tokenizerUserDict"] == [self.JA_WIRE]
 
 
 @pytest.mark.parametrize(

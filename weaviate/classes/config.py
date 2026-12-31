@@ -27,6 +27,9 @@ from weaviate.collections.classes.config import (
     TextAnalyzerConfig,
     TextAnalyzerConfigCreate,
     Tokenization,
+    TokenizerUserDictConfig,
+    TokenizerUserDictConfigCreate,
+    TokenizerUserDictReplacement,
     VectorDistances,
 )
 from weaviate.collections.classes.config_object_ttl import (
@@ -92,6 +95,9 @@ __all__ = [
     "TextAnalyzerConfig",
     "TextAnalyzerConfigCreate",
     "Tokenization",
+    "TokenizerUserDictConfig",
+    "TokenizerUserDictConfigCreate",
+    "TokenizerUserDictReplacement",
     "VectorConfigCreate",
     "VectorConfigUpdate",
     "VectorDistances",
