@@ -89,6 +89,10 @@ class _Warnings:
         )
 
     @staticmethod
+    def weaviate_server_out_of_support(guidance: str) -> None:
+        warnings.warn(message=guidance, category=DeprecationWarning, stacklevel=1)
+
+    @staticmethod
     def root_module_import(name: str, loc: str) -> None:
         warnings.warn(
             f"Dep010: Importing {name} from weaviate is deprecated. "

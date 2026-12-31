@@ -64,8 +64,8 @@ class _WeaviateClientExecutor(Generic[ConnectionType]):
                 [Here](https://weaviate.io/developers/weaviate/modules/reader-generator-modules/generative-openai#providing-the-key-to-weaviate) is an
                 example of how to set API keys within this parameter.
             additional_config: Additional and advanced configuration options for Weaviate.
-            skip_init_checks: If set to `True` then the client will not perform any checks including ensuring that weaviate has started.
-                This is useful for air-gapped environments and high-performance setups.
+            skip_init_checks: If `True`, skip optional startup checks such as the gRPC health check.
+                The client still checks the server version and can warn or reject the connection.
         """
         connection_params, embedded_db = self.__parse_connection_params_and_embedded_db(
             connection_params, embedded_options
@@ -141,8 +141,9 @@ class _WeaviateClientExecutor(Generic[ConnectionType]):
     def connect(self) -> executor.Result[None]:
         """Connect to the Weaviate instance performing all the necessary checks.
 
-        If you have specified `skip_init_checks` in the constructor then this method will not perform any runtime checks
-        to ensure that Weaviate is running and ready to accept requests. This is useful for air-gapped environments and high-performance setups.
+        With `skip_init_checks=True`, the client skips optional startup checks but still checks
+        the server version. It rejects servers below the minimum version and emits a
+        `DeprecationWarning` on successful connections to servers outside the support window.
 
         This method is idempotent and will only perform the checks once. Any subsequent calls do nothing while `client.is_connected() == True`.
 
