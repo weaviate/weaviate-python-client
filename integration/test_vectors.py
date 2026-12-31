@@ -729,9 +729,10 @@ def test_colbert_vectors_byov(collection_factory: CollectionFactory) -> None:
     )
     assert config.vector_config["colbert"].vector_index_config.multi_vector.aggregation == "maxSim"
 
-    collection.data.insert_many(
+    batch_return = collection.data.insert_many(
         [DataObject({}, vector={"regular": [1, 2], "colbert": [[1, 2], [4, 5]]})]
     )
+    near_uuid = batch_return.uuids[0]
     assert len(collection) == 1
 
     objs = collection.query.near_vector(
@@ -791,6 +792,26 @@ def test_colbert_vectors_byov(collection_factory: CollectionFactory) -> None:
         target_vector="colbert",
     ).objects
     assert len(objs) == 1
+
+    far_uuid = collection.data.insert(
+        {},
+        vector={"regular": [1, 2], "colbert": [[-1, -2], [-4, -5]]},
+    )
+    vector = [[1, 2], [4, 5]]
+
+    objs = collection.query.hybrid(
+        query=None,
+        vector=vector,
+        target_vector="colbert",
+    ).objects
+    assert {obj.uuid for obj in objs} == {near_uuid, far_uuid}
+
+    objs = collection.query.hybrid(
+        query=None,
+        vector=wvc.query.HybridVector.near_vector(vector, distance=0.5),
+        target_vector="colbert",
+    ).objects
+    assert [obj.uuid for obj in objs] == [near_uuid]
 
 
 def test_colbert_vectors_jinaai(collection_factory: CollectionFactory) -> None:
