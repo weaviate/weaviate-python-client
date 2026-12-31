@@ -1,6 +1,7 @@
 import datetime
 import time
 import uuid
+import warnings
 from typing import Callable, Iterable, List, Optional
 
 import pytest as pytest
@@ -306,6 +307,10 @@ def test_filters_contains(
         pytest.skip(
             f"{weaviate_filter} is not supported in v{'.'.join(str(_) for _ in require_version)}"
         )
+
+    # Connection setup may warn about server support; only check inserts and the query.
+    recwarn.clear()
+    warnings.simplefilter("always")
 
     uuids = [
         collection.data.insert(

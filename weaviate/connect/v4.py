@@ -111,6 +111,21 @@ HttpClient = Union[AsyncClient, AsyncOAuth2Client, Client, OAuth2Client]
 PERMISSION_DENIED = "PERMISSION_DENIED"
 ACCEPT_BACKUP_PRINCIPALS_HEADER = "X-Weaviate-Accept-Backup-Principals"
 
+# Advance this cutoff as the three-minor support window moves forward.
+_OLDEST_SUPPORTED_SERVER_VERSION = _ServerVersion(1, 39, 0)
+
+
+def _server_support_guidance(version: _ServerVersion) -> str:
+    return (
+        f"Weaviate {version} is no longer supported, and does not receive official bug fixes "
+        "and security updates.\n\n"
+        "For new deployments, use the latest stable release. Retrieve and use the exact version "
+        "from https://api.github.com/repos/weaviate/weaviate/releases/latest as your Weaviate "
+        "image tag.\n\n"
+        "For existing deployments, back up first and upgrade one minor version at a time. "
+        "See https://docs.weaviate.io/deploy/migration/. Preserve your data."
+    )
+
 
 def _search_error(request: search_get_pb2.SearchRequest, message: str) -> WeaviateQueryError:
     if request.HasField("generative"):
@@ -281,6 +296,20 @@ class _ConnectionBase:
 
     def is_connected(self) -> bool:
         return self._connected
+
+    def _check_minimum_server_version(self) -> None:
+        if self._weaviate_version.is_lower_than(1, 32, 0):
+            self._connected = False
+            raise WeaviateStartUpError(
+                "This Python client requires Weaviate 1.32.0 or higher. "
+                f"{_server_support_guidance(self._weaviate_version)}"
+            )
+
+    def _warn_if_server_out_of_support(self) -> None:
+        if self._weaviate_version < _OLDEST_SUPPORTED_SERVER_VERSION:
+            _Warnings.weaviate_server_out_of_support(
+                _server_support_guidance(self._weaviate_version)
+            )
 
     def get_current_bearer_token(self) -> str:
         if "authorization" in self._headers:
@@ -994,12 +1023,7 @@ class ConnectionSync(_ConnectionBase):
                     raise e
                 raise WeaviateStartUpError(f"{e.message} {hint}") from e
 
-        # do it after all other init checks so as not to break all the tests
-        if self._weaviate_version.is_lower_than(1, 32, 0):
-            self._connected = False
-            raise WeaviateStartUpError(
-                f"Weaviate version {self._weaviate_version} is not supported. Please use Weaviate version 1.32.0 or higher."
-            )
+        self._check_minimum_server_version()
 
         if not self._skip_init_checks:
             try:
@@ -1009,6 +1033,7 @@ class ConnectionSync(_ConnectionBase):
                 self._connected = False
                 raise e
 
+        self._warn_if_server_out_of_support()
         self._connected = True
 
     def wait_for_weaviate(self, startup_period: int) -> None:
@@ -1201,12 +1226,7 @@ class ConnectionAsync(_ConnectionBase):
                     raise e
                 raise WeaviateStartUpError(f"{e.message} {hint}") from e
 
-        # do it after all other init checks so as not to break all the tests
-        if self._weaviate_version.is_lower_than(1, 32, 0):
-            self._connected = False
-            raise WeaviateStartUpError(
-                f"Weaviate version {self._weaviate_version} is not supported. Please use Weaviate version 1.32.0 or higher."
-            )
+        self._check_minimum_server_version()
 
         if not self._skip_init_checks:
             try:
@@ -1216,6 +1236,7 @@ class ConnectionAsync(_ConnectionBase):
                 self._connected = False
                 raise e
 
+        self._warn_if_server_out_of_support()
         self._connected = True
 
     async def wait_for_weaviate(self, startup_period: int) -> None:

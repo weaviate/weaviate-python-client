@@ -1,6 +1,7 @@
 import datetime
 import json
 import struct
+import warnings
 from typing import Any, Dict, List, Literal
 
 import grpc
@@ -75,43 +76,106 @@ def test_insufficient_permissions(
     weaviate_mock.check_assertions()
 
 
-@pytest.mark.parametrize("version,supported", [("1.31.0", False), ("1.32.0", True)])
+_SERVER_VERSION_CASES = [
+    ("1.31.0", False, False),
+    ("1.32.0", True, True),
+    ("1.38.7", True, True),
+    ("1.39.0", True, False),
+    ("1.99.0", True, False),
+]
+
+
+def _expected_server_support_guidance(version: str) -> str:
+    return (
+        f"Weaviate {version} is no longer supported, and does not receive official bug fixes "
+        "and security updates.\n\n"
+        "For new deployments, use the latest stable release. Retrieve and use the exact version "
+        "from https://api.github.com/repos/weaviate/weaviate/releases/latest as your Weaviate "
+        "image tag.\n\n"
+        "For existing deployments, back up first and upgrade one minor version at a time. "
+        "See https://docs.weaviate.io/deploy/migration/. Preserve your data."
+    )
+
+
+def _assert_server_version_warning(
+    recorded_warnings: List[warnings.WarningMessage], version: str, warns: bool
+) -> None:
+    deprecations = [
+        str(warning.message)
+        for warning in recorded_warnings
+        if warning.category is DeprecationWarning
+    ]
+    assert deprecations == ([_expected_server_support_guidance(version)] if warns else [])
+
+
+@pytest.mark.parametrize("version,connects,warns", _SERVER_VERSION_CASES)
 def test_min_version(
-    ready_mock: HTTPServer, start_grpc_server: grpc.Server, version: str, supported: bool
+    ready_mock: HTTPServer,
+    start_grpc_server: grpc.Server,
+    version: str,
+    connects: bool,
+    warns: bool,
 ) -> None:
     ready_mock.expect_request("/v1/meta").respond_with_json({"version": version})
-    if supported:
-        client = weaviate.connect_to_local(
-            port=MOCK_PORT, host=MOCK_IP, grpc_port=MOCK_PORT_GRPC, skip_init_checks=True
-        )
-        assert client.is_connected()
-        client.close()
-    else:
-        with pytest.raises(WeaviateStartUpError) as e:
-            weaviate.connect_to_local(
+    with warnings.catch_warnings(record=True) as recorded_warnings:
+        warnings.simplefilter("always", DeprecationWarning)
+        if connects:
+            client = weaviate.connect_to_local(
                 port=MOCK_PORT, host=MOCK_IP, grpc_port=MOCK_PORT_GRPC, skip_init_checks=True
             )
-        assert "1.32.0 or higher" in e.value.message
+            try:
+                assert client.is_connected()
+                _assert_server_version_warning(recorded_warnings, version, warns)
+                initial_warning_count = len(recorded_warnings)
+                client.connect()  # Already connected; must not warn again.
+                assert len(recorded_warnings) == initial_warning_count
+            finally:
+                client.close()
+        else:
+            with pytest.raises(WeaviateStartUpError) as e:
+                weaviate.connect_to_local(
+                    port=MOCK_PORT, host=MOCK_IP, grpc_port=MOCK_PORT_GRPC, skip_init_checks=True
+                )
+            assert e.value.message == (
+                "This Python client requires Weaviate 1.32.0 or higher. "
+                + _expected_server_support_guidance(version)
+            )
+            _assert_server_version_warning(recorded_warnings, version, warns)
     ready_mock.check_assertions()
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("version,supported", [("1.31.0", False), ("1.32.0", True)])
+@pytest.mark.parametrize("version,connects,warns", _SERVER_VERSION_CASES)
 async def test_min_version_async(
-    ready_mock: HTTPServer, start_grpc_server: grpc.Server, version: str, supported: bool
+    ready_mock: HTTPServer,
+    start_grpc_server: grpc.Server,
+    version: str,
+    connects: bool,
+    warns: bool,
 ) -> None:
     ready_mock.expect_request("/v1/meta").respond_with_json({"version": version})
     client = weaviate.use_async_with_local(
         port=MOCK_PORT, host=MOCK_IP, grpc_port=MOCK_PORT_GRPC, skip_init_checks=True
     )
     try:
-        if supported:
-            await client.connect()
-            assert client.is_connected()
-        else:
-            with pytest.raises(WeaviateStartUpError) as e:
+        with warnings.catch_warnings(record=True) as recorded_warnings:
+            warnings.simplefilter("always", DeprecationWarning)
+            if connects:
                 await client.connect()
-            assert "1.32.0 or higher" in e.value.message
+                assert client.is_connected()
+                _assert_server_version_warning(recorded_warnings, version, warns)
+                initial_warning_count = len(recorded_warnings)
+                await client.connect()  # Already connected; must not warn again.
+                assert len(recorded_warnings) == initial_warning_count
+            else:
+                with pytest.raises(WeaviateStartUpError) as e:
+                    await client.connect()
+                assert e.value.message == (
+                    "This Python client requires Weaviate 1.32.0 or higher. "
+                    + _expected_server_support_guidance(version)
+                )
+                assert not client.is_connected()
+                _assert_server_version_warning(recorded_warnings, version, warns)
     finally:
         await client.close()
     ready_mock.check_assertions()
