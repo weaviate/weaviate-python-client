@@ -1454,7 +1454,7 @@ class _GroupedTask(BaseModel):
     prompt: str
     non_blob_properties: Optional[List[str]]
     image_properties: Optional[List[str]]
-    images: Optional[Iterable[str]]
+    images: Optional[List[str]]
     metadata: bool = False
 
     def _to_grpc(
@@ -1476,7 +1476,7 @@ class _GroupedTask(BaseModel):
 class _SinglePrompt(BaseModel):
     prompt: str
     image_properties: Optional[List[str]]
-    images: Optional[Iterable[str]]
+    images: Optional[List[str]]
     metadata: bool = False
     debug: bool = False
 
@@ -1542,9 +1542,9 @@ class GenerativeParameters:
     @staticmethod
     def __parse_images(
         images: Optional[Union[BLOB_INPUT, Iterable[BLOB_INPUT]]],
-    ) -> Optional[Iterable[str]]:
+    ) -> Optional[List[str]]:
+        # a list, not a generator: the parameters can be sent with more than one query, and an
+        # open file is read now rather than when a query is sent
         if isinstance(images, (str, Path, BufferedReader)):
-            return (
-                parse_blob(images) for _ in "."
-            )  # creates an Iterable[str]-compatible Generator with a single element
-        return (parse_blob(image) for image in images) if images is not None else None
+            return [parse_blob(images)]
+        return [parse_blob(image) for image in images] if images is not None else None
