@@ -266,7 +266,7 @@ class _BatchGRPC(_BaseGRPC):
                 single_target.append(
                     batch_pb2.BatchObject.SingleTargetRefProps(uuids=[str(ref)], prop_name=key)
                 )
-            elif isinstance(ref, list):
+            elif isinstance(ref, Sequence):
                 single_target.append(
                     batch_pb2.BatchObject.SingleTargetRefProps(
                         uuids=[str(v) for v in ref], prop_name=key
