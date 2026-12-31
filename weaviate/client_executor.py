@@ -143,7 +143,7 @@ class _WeaviateClientExecutor(Generic[ConnectionType]):
 
         With `skip_init_checks=True`, the client skips optional startup checks but still checks
         the server version. It rejects servers below the minimum version and emits a
-        `DeprecationWarning` on successful connections to servers outside the support window.
+        `DeprecationWarning` on successful connections to servers older than the support window.
 
         This method is idempotent and will only perform the checks once. Any subsequent calls do nothing while `client.is_connected() == True`.
 

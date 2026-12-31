@@ -140,7 +140,7 @@ Keep these points in mind:
 
 ## Compatibility
 
-This client requires Weaviate 1.32.0 or later. If a server meets that minimum but is outside the [Weaviate version support window](https://docs.weaviate.io/weaviate/release-notes#version-support-policy) known to the client, a successful connection emits a `DeprecationWarning` with upgrade guidance. The client checks the server version even with `skip_init_checks=True`.
+This client requires Weaviate 1.32.0 or later. If a server meets that minimum but is older than the [Weaviate version support window](https://docs.weaviate.io/weaviate/release-notes#version-support-policy) known to the client, a successful connection emits a `DeprecationWarning` with upgrade guidance. The client checks the server version even with `skip_init_checks=True`.
 
 To check which Weaviate versions a client release supports, see the [version table](https://docs.weaviate.io/weaviate/client-libraries/python#releases) in the docs.
 

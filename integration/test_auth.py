@@ -118,15 +118,27 @@ def test_client_with_authentication_with_anon_weaviate() -> None:
     assert not is_auth_enabled(f"localhost:{ANON_PORT}")
 
     auth = wvc.init.Auth.client_password(username="someUser", password="SomePw")
-    with pytest.warns(UserWarning) as recwarn:
-        warnings.filterwarnings(action="ignore", message=r"datetime.datetime.utcnow")
+    with warnings.catch_warnings(record=True) as recorded_warnings:
+        warnings.simplefilter("always")
+        warnings.filterwarnings(
+            action="ignore", message=r"datetime\.datetime\.utcnow\(\)", category=DeprecationWarning
+        )
         with weaviate.connect_to_local(auth_credentials=auth) as client:
+            server_version = client._connection.server_version
             client.collections.list_all()
-        if len(recwarn) > 1:
-            for rwarning in recwarn.list:
-                print(rwarning.message)
-        assert len(recwarn) == 1
-        assert any(str(warn.message).startswith("Auth001") for warn in recwarn.list)
+
+    server_warnings = [
+        warning
+        for warning in recorded_warnings
+        if warning.category is DeprecationWarning
+        and str(warning.message).startswith(f"Weaviate {server_version} is no longer supported,")
+    ]
+    assert len(server_warnings) <= 1, [str(warning.message) for warning in server_warnings]
+
+    auth_warnings = [warning for warning in recorded_warnings if warning not in server_warnings]
+    assert len(auth_warnings) == 1, [str(warning.message) for warning in auth_warnings]
+    assert auth_warnings[0].category is UserWarning
+    assert str(auth_warnings[0].message).startswith("Auth001:")
 
 
 def _request_with_backoff(send: Callable[[], httpx.Response]) -> httpx.Response:

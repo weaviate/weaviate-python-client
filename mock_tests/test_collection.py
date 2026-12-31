@@ -85,6 +85,18 @@ _SERVER_VERSION_CASES = [
 ]
 
 
+def _expected_server_support_guidance(version: str) -> str:
+    return (
+        f"Weaviate {version} is no longer supported, and does not receive official bug fixes "
+        "and security updates.\n\n"
+        "For new deployments, use the latest stable release. Retrieve and use the exact version "
+        "from https://api.github.com/repos/weaviate/weaviate/releases/latest as your Weaviate "
+        "image tag.\n\n"
+        "For existing deployments, back up first and upgrade one minor version at a time. "
+        "See https://docs.weaviate.io/deploy/migration/. Preserve your data."
+    )
+
+
 def _assert_server_version_warning(
     recorded_warnings: List[warnings.WarningMessage], version: str, warns: bool
 ) -> None:
@@ -93,11 +105,7 @@ def _assert_server_version_warning(
         for warning in recorded_warnings
         if warning.category is DeprecationWarning
     ]
-    if warns:
-        assert len(deprecations) == 1
-        assert deprecations[0].startswith(f"Weaviate {version} is no longer supported.")
-    else:
-        assert not deprecations
+    assert deprecations == ([_expected_server_support_guidance(version)] if warns else [])
 
 
 @pytest.mark.parametrize("version,connects,warns", _SERVER_VERSION_CASES)
@@ -128,9 +136,9 @@ def test_min_version(
                 weaviate.connect_to_local(
                     port=MOCK_PORT, host=MOCK_IP, grpc_port=MOCK_PORT_GRPC, skip_init_checks=True
                 )
-            assert e.value.message.startswith(
+            assert e.value.message == (
                 "This Python client requires Weaviate 1.32.0 or higher. "
-                f"Weaviate {version} is no longer supported."
+                + _expected_server_support_guidance(version)
             )
             _assert_server_version_warning(recorded_warnings, version, warns)
     ready_mock.check_assertions()
@@ -162,9 +170,9 @@ async def test_min_version_async(
             else:
                 with pytest.raises(WeaviateStartUpError) as e:
                     await client.connect()
-                assert e.value.message.startswith(
+                assert e.value.message == (
                     "This Python client requires Weaviate 1.32.0 or higher. "
-                    f"Weaviate {version} is no longer supported."
+                    + _expected_server_support_guidance(version)
                 )
                 assert not client.is_connected()
                 _assert_server_version_warning(recorded_warnings, version, warns)
