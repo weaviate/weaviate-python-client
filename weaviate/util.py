@@ -302,7 +302,7 @@ def get_vector(vector: Sequence) -> Sequence[float]:
 
     Args:
         vector: The embedding of an object. Used only for class objects that do not have a vectorization module.
-            Supported types are `list`, `numpy.ndarray`, `torch.Tensor`, `tf.Tensor`, `pd.Series` and `pl.Series`.
+            Supported types are `list`, `tuple`, `numpy.ndarray`, `torch.Tensor`, `tf.Tensor`, `pd.Series` and `pl.Series`.
 
     Returns:
         The embedding as a list.
@@ -313,6 +313,8 @@ def get_vector(vector: Sequence) -> Sequence[float]:
     if isinstance(vector, list):
         # if vector is already a list
         return vector
+    if isinstance(vector, tuple):
+        return list(vector)
     try:
         # if vector is numpy.ndarray or torch.Tensor
         vector_list = vector.squeeze().tolist()  # type: ignore
@@ -332,7 +334,7 @@ def get_vector(vector: Sequence) -> Sequence[float]:
         pass
     raise TypeError(
         "The type of the 'vector' argument is not supported!\n"
-        "Supported types are `list`, 'numpy.ndarray`, `torch.Tensor`, `tf.Tensor`, `pd.Series`, and `pl.Series`"
+        "Supported types are `list`, `tuple`, `numpy.ndarray`, `torch.Tensor`, `tf.Tensor`, `pd.Series`, and `pl.Series`"
     ) from None
 
 

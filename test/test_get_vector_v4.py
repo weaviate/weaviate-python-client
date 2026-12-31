@@ -17,14 +17,16 @@ from weaviate.util import _get_vector_v4, get_vector
     "vector",
     [
         [0.5],
+        (0.5,),
         np.array([0.5], dtype=np.float32),
         np.array([0.5], dtype=np.float64),
         pd.Series([0.5]),
         pl.Series([0.5]),
     ],
-    ids=["list", "numpy-float32", "numpy-float64", "pandas", "polars"],
+    ids=["list", "tuple", "numpy-float32", "numpy-float64", "pandas", "polars"],
 )
 def test_single_component_vector_stays_a_list_and_can_be_packed(vector: Any) -> None:
+    assert get_vector(vector) == [0.5]
     assert _get_vector_v4(vector) == [0.5]
     assert _Pack.single(vector) == struct.pack("f", 0.5)
 
