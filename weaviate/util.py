@@ -105,11 +105,19 @@ def file_encoder_b64(file_or_file_path: Union[str, Path, io.BufferedReader]) -> 
     """
 
     def _chunks(buffer: io.BufferedReader, chunk_size: int) -> Generator[bytes, Any, Any]:
+        remainder = b""
         while True:
             data = buffer.read(chunk_size)
             if not data:
                 break
-            yield data
+            # Only the final Base64 block may contain padding, even after short reads.
+            data = remainder + data
+            end = len(data) - len(data) % 3
+            remainder = data[end:]
+            if end:
+                yield data[:end]
+        if remainder:
+            yield remainder
 
     should_close_file = False
     use_buffering = True
