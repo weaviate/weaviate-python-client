@@ -5,7 +5,7 @@ import pytest
 
 from weaviate.collections.grpc.query import _QueryGRPC
 from weaviate.collections.grpc.shared import _ByteOps, _Pack, _Unpack
-from weaviate.exceptions import WeaviateInvalidInputError
+from weaviate.exceptions import WeaviateInvalidInputError, WeaviateQueryError
 from weaviate.proto.v1 import base_pb2
 from weaviate.util import _ServerVersion
 
@@ -37,6 +37,20 @@ def test_multi_vector_pack_round_trip():
     vector = [[1.0, 2.0], [3.0, 4.0]]
 
     assert _Unpack.multi(_Pack.multi(vector)) == vector
+
+
+@pytest.mark.parametrize(
+    "data",
+    [
+        b"\x02",
+        b"\x00\x00",
+        _Pack.multi([[1.0, 2.0], [3.0, 4.0]])[:-4],
+    ],
+    ids=["incomplete-header", "zero-dimension", "incomplete-last-row"],
+)
+def test_multi_vector_unpack_rejects_malformed_data(data: bytes) -> None:
+    with pytest.raises(WeaviateQueryError, match="multi-vector"):
+        _Unpack.multi(data)
 
 
 @pytest.mark.parametrize(

@@ -36,6 +36,7 @@ from weaviate.collections.classes.grpc import (
 )
 from weaviate.exceptions import (
     WeaviateInvalidInputError,
+    WeaviateQueryError,
     WeaviateUnsupportedFeatureError,
 )
 from weaviate.proto.v1 import base_pb2, base_search_pb2
@@ -765,13 +766,20 @@ class _Unpack:
 
     @staticmethod
     def multi(byte_vector: bytes) -> List[List[float]]:
-        dim_bytes = byte_vector[:2]
-        dim = int(struct.unpack("<H", dim_bytes)[0])
-        byte_vector = byte_vector[2:]
-        how_many = len(byte_vector) // (dim * UINT32_LEN)
+        if len(byte_vector) < 2:
+            raise WeaviateQueryError("Incomplete multi-vector header", "GRPC search")
+
+        (dim,) = struct.unpack_from("<H", byte_vector)
+        if dim == 0:
+            raise WeaviateQueryError("Invalid multi-vector dimension of zero", "GRPC search")
+
+        row_size = dim * UINT32_LEN
+        if (len(byte_vector) - 2) % row_size:
+            raise WeaviateQueryError("Incomplete multi-vector row", "GRPC search")
+
         return [
-            _ByteOps.decode_float32s(byte_vector[i * dim * UINT32_LEN : (i + 1) * dim * UINT32_LEN])
-            for i in range(how_many)
+            _ByteOps.decode_float32s(byte_vector[start : start + row_size])
+            for start in range(2, len(byte_vector), row_size)
         ]
 
 
