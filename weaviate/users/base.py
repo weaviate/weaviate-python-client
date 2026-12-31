@@ -44,6 +44,7 @@ def _parse_db_user(user: WeaviateDBUserRoleNames) -> UserDB:
         last_used_time=_parse_optional_timestamp(user.get("lastUsedAt")),
         api_key_first_letters=user.get("apiKeyFirstLetters"),
         user_expires_at=_parse_optional_timestamp(user.get("expiresAt")),
+        namespace=user.get("namespace"),
     )
 
 
@@ -390,7 +391,9 @@ class _UsersDBExecutor(Generic[ConnectionType], _BaseExecutor[ConnectionType]):
         """Create a new db user and return its API key.
 
         Args:
-            user_id: The id of the new user.
+            user_id: The id of the new user. On a namespace-enabled cluster, a global operator passes
+                the namespace-qualified id `<namespace>:<user>`; a namespaced caller passes the bare id
+                and the server binds the user to the caller's namespace.
             user_expires_at: The future time at which the db user can no longer authenticate. Weaviate stores it in UTC to the millisecond. If None, the user never expires. Requires Weaviate 1.41+ and a Weaviate license key on the server.
 
         Returns:

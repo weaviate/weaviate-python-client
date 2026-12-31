@@ -50,8 +50,11 @@ from weaviate.collections.classes.config import (
 from weaviate.exceptions import SchemaValidationError
 
 
-def _is_primitive(d_type: str) -> bool:
-    return d_type[0][0].lower() == d_type[0][0]
+def _is_primitive(d_type: List[str]) -> bool:
+    # Reference targets are collection names: capitalized, or `namespace:Collection` with a
+    # lowercase namespace when a global operator reads a namespaced collection.
+    first = d_type[0]
+    return ":" not in first and first[0].lower() == first[0]
 
 
 def __get_rerank_config(schema: Dict[str, Any]) -> Optional[_RerankerConfig]:

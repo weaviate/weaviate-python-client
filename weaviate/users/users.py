@@ -35,6 +35,7 @@ class UserDB(UserBase):
     last_used_time: Optional[datetime] = field(default=None)
     api_key_first_letters: Optional[str] = field(default=None)
     user_expires_at: Optional[datetime] = field(default=None)
+    namespace: Optional[str] = field(default=None)
 
 
 @dataclass

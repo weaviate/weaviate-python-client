@@ -17,6 +17,7 @@ from weaviate.collections.classes.config_methods import (
     _collection_configs_simple_from_json,
     _nested_properties_from_config,
     _properties_from_config,
+    _references_from_config,
 )
 
 HNSW_CONFIG = {
@@ -557,3 +558,22 @@ def test_collection_config_from_json_with_decision_rerankers(
 
     assert parsed.reranker_config.reranker is expected
     assert parsed.reranker_config.model == {"model": model}
+
+
+@pytest.mark.parametrize(
+    "target",
+    ["Movies", "customer1:Movies", "1abc:Movies"],
+)
+def test_references_from_config_accepts_namespace_qualified_targets(target: str) -> None:
+    """Global operators get cross-reference targets as `namespace:Collection`; namespace names are lowercase."""
+    schema = _schema_with_vector_config({})
+    schema["properties"] = [
+        {"name": "title", "dataType": ["text"], "indexFilterable": True, "indexSearchable": True},
+        {"name": "actedIn", "dataType": [target]},
+    ]
+
+    refs = _references_from_config(schema)
+    props = _properties_from_config(schema)
+
+    assert [(r.name, r.target_collections) for r in refs] == [("actedIn", [target])]
+    assert [p.name for p in props] == ["title"]
