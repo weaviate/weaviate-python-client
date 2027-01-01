@@ -1,3 +1,4 @@
+import asyncio
 import datetime
 import uuid
 from typing import Iterable
@@ -210,6 +211,12 @@ async def test_iterator(async_collection_factory: AsyncCollectionFactory) -> Non
     names = [obj.properties["name"] async for obj in collection.iterator()]
     assert "John Doe" in names
     assert "Jane Doe" in names
+
+    iterator = aiter(collection.iterator(cache_size=2))
+    first, second = await asyncio.gather(anext(iterator), anext(iterator))
+    assert {first.properties["name"], second.properties["name"]} == set(names)
+    with pytest.raises(StopAsyncIteration):
+        await anext(iterator)
 
 
 @pytest.mark.asyncio
