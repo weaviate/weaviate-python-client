@@ -171,6 +171,8 @@ class _BackupExecutor(Generic[ConnectionType]):
                         )
                         create_status["status"] = status.status
                         if status.status == BackupStatus.SUCCESS:
+                            if "size" in status.model_fields_set:
+                                create_status["size"] = status.size
                             break
                         if status.status == BackupStatus.FAILED:
                             raise BackupFailedException(
@@ -205,6 +207,8 @@ class _BackupExecutor(Generic[ConnectionType]):
                 )
                 create_status["status"] = status.status
                 if status.status == BackupStatus.SUCCESS:
+                    if "size" in status.model_fields_set:
+                        create_status["size"] = status.size
                     break
                 if status.status == BackupStatus.FAILED:
                     raise BackupFailedException(
