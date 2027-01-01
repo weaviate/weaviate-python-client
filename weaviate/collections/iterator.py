@@ -1,3 +1,4 @@
+import asyncio
 from collections import deque
 from dataclasses import dataclass
 from typing import (
@@ -105,6 +106,7 @@ class _ObjectAIterator(
         self.__query = query
         self.__inputs = inputs
 
+        self.__lock = asyncio.Lock()
         self.__iter_object_cache: deque[Object[TProperties, TReferences]] = deque()
         self.__iter_object_last_uuid: Optional[UUID] = _parse_after(self.__inputs.after)
         self.__iter_cache_size = cache_size or ITERATOR_CACHE_SIZE
@@ -121,25 +123,26 @@ class _ObjectAIterator(
     async def __anext__(
         self,
     ) -> Object[TProperties, TReferences]:
-        if self.__iter_object_exhausted:
-            raise StopAsyncIteration
-        if len(self.__iter_object_cache) == 0:
-            res = await self.__query.fetch_objects(
-                limit=self.__iter_cache_size,
-                after=self.__iter_object_last_uuid,
-                include_vector=self.__inputs.include_vector,
-                return_metadata=self.__inputs.return_metadata,
-                return_properties=self.__inputs.return_properties,
-                return_references=self.__inputs.return_references,
-            )
-            self.__iter_object_cache = deque(res.objects)  # type: ignore
-            if len(self.__iter_object_cache) == 0:
-                self.__iter_object_exhausted = True
+        async with self.__lock:
+            if self.__iter_object_exhausted:
                 raise StopAsyncIteration
+            if len(self.__iter_object_cache) == 0:
+                res = await self.__query.fetch_objects(
+                    limit=self.__iter_cache_size,
+                    after=self.__iter_object_last_uuid,
+                    include_vector=self.__inputs.include_vector,
+                    return_metadata=self.__inputs.return_metadata,
+                    return_properties=self.__inputs.return_properties,
+                    return_references=self.__inputs.return_references,
+                )
+                self.__iter_object_cache = deque(res.objects)  # type: ignore
+                if len(self.__iter_object_cache) == 0:
+                    self.__iter_object_exhausted = True
+                    raise StopAsyncIteration
 
-        ret_object = self.__iter_object_cache.popleft()
-        self.__iter_object_last_uuid = ret_object.uuid
-        assert (
-            self.__iter_object_last_uuid is not None
-        )  # if this is None the iterator will never stop
-        return ret_object  # pyright: ignore
+            ret_object = self.__iter_object_cache.popleft()
+            self.__iter_object_last_uuid = ret_object.uuid
+            assert (
+                self.__iter_object_last_uuid is not None
+            )  # if this is None the iterator will never stop
+            return ret_object  # pyright: ignore
