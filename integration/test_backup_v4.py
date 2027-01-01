@@ -21,6 +21,7 @@ from weaviate.collections.classes.config import DataType, Property, ReferencePro
 from weaviate.exceptions import (
     BackupFailedException,
     UnexpectedStatusCodeException,
+    WeaviateUnsupportedFeatureError,
 )
 
 from .conftest import ClientFactory, _sanitize_collection_name
@@ -636,6 +637,48 @@ def test_backup_and_restore_with_roles_and_users(
 
     assert client.users.db.get(user_id=name) is not None
     assert client.roles.get(role_name=name) is not None
+
+
+def test_backup_create_dedupe_replicas_config(
+    client: weaviate.WeaviateClient, request: SubRequest
+) -> None:
+    backup_id = unique_backup_id(request.node.name)
+
+    if client._connection._weaviate_version.is_lower_than(1, 40, 0):
+        with pytest.raises(WeaviateUnsupportedFeatureError):
+            client.backup.create(
+                backup_id=backup_id,
+                backend=BACKEND,
+                include_collections=["Article"],
+                config=BackupConfigCreate(
+                    dedupe_replicas=True,
+                    dedupe_convergence_timeout_seconds=10,
+                ),
+            )
+        return
+
+    resp = client.backup.create(
+        backup_id=backup_id,
+        backend=BACKEND,
+        include_collections=["Article"],
+        wait_for_completion=True,
+        config=BackupConfigCreate(dedupe_replicas=False),
+    )
+    assert resp.status == BackupStatus.SUCCESS
+
+    # On an unlicensed server or when BACKUP_DEDUPE_ENABLED is unset, the server
+    # parses dedupeReplicas=true and rejects it with 422 or 403.
+    with pytest.raises(UnexpectedStatusCodeException) as exc_info:
+        client.backup.create(
+            backup_id=f"{backup_id}_dedupe",
+            backend=BACKEND,
+            include_collections=["Article"],
+            config=BackupConfigCreate(
+                dedupe_replicas=True,
+                dedupe_convergence_timeout_seconds=10,
+            ),
+        )
+    assert exc_info.value.status_code in (403, 422)
 
 
 def test_list_backup(client: weaviate.WeaviateClient, request: SubRequest) -> None:

@@ -118,6 +118,20 @@ class _BackupExecutor(Generic[ConnectionType]):
                 "1.40.0",
             )
 
+        if (
+            config is not None
+            and (
+                config.dedupeReplicas is not None
+                or config.dedupeConvergenceTimeoutSeconds is not None
+            )
+            and self._connection._weaviate_version.is_lower_than(1, 40, 0)
+        ):
+            raise WeaviateUnsupportedFeatureError(
+                "Backup dedupe_replicas/dedupe_convergence_timeout_seconds",
+                str(self._connection._weaviate_version),
+                "1.40.0",
+            )
+
         payload: dict = {
             "id": backup_id,
             "include": include_collections,

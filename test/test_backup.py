@@ -3,7 +3,9 @@ from typing import Any, Dict
 
 import pytest
 
-from weaviate.backup.backup import BackupListReturn, BackupStatus
+from pydantic import ValidationError
+
+from weaviate.backup.backup import BackupConfigCreate, BackupListReturn, BackupStatus
 
 
 def _list_entry(**overrides: Any) -> Dict[str, Any]:
@@ -56,3 +58,38 @@ def test_list_return_keeps_set_completed_at() -> None:
     backup = BackupListReturn(**_list_entry())
 
     assert backup.completed_at == datetime(2026, 8, 1, 10, 5, tzinfo=timezone.utc)
+
+
+def test_backup_config_create_serializes_dedupe_fields() -> None:
+    assert BackupConfigCreate()._to_dict() == {}
+
+    cfg = BackupConfigCreate(
+        cpu_percentage=50,
+        dedupe_replicas=True,
+        dedupe_convergence_timeout_seconds=30,
+    )
+    assert cfg._to_dict() == {
+        "CPUPercentage": 50,
+        "dedupeReplicas": True,
+        "dedupeConvergenceTimeoutSeconds": 30,
+    }
+
+    assert BackupConfigCreate(dedupe_replicas=False)._to_dict() == {"dedupeReplicas": False}
+    assert BackupConfigCreate(dedupe_convergence_timeout_seconds=1)._to_dict() == {
+        "dedupeConvergenceTimeoutSeconds": 1
+    }
+    assert BackupConfigCreate(dedupe_convergence_timeout_seconds=600)._to_dict() == {
+        "dedupeConvergenceTimeoutSeconds": 600
+    }
+
+
+@pytest.mark.parametrize("bad_timeout", [0, -1, 601, True, 1.5, "15"])
+def test_backup_config_create_rejects_invalid_dedupe_timeout(bad_timeout: Any) -> None:
+    with pytest.raises(ValidationError):
+        BackupConfigCreate(dedupe_convergence_timeout_seconds=bad_timeout)
+
+
+@pytest.mark.parametrize("bad_flag", [1, "true"])
+def test_backup_config_create_rejects_non_bool_dedupe_replicas(bad_flag: Any) -> None:
+    with pytest.raises(ValidationError):
+        BackupConfigCreate(dedupe_replicas=bad_flag)

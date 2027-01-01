@@ -74,6 +74,29 @@ class BackupConfigCreate(_BackupConfigBase):
     CompressionLevel: Optional[BackupCompressionLevel] = Field(
         default=None, alias="compression_level"
     )
+    dedupeReplicas: Optional[bool] = Field(
+        default=None,
+        alias="dedupe_replicas",
+        strict=True,
+        description=(
+            "If True, shards of replicated collections proven in sync by async-replication "
+            "checkpoints are archived by one replica instead of all. Requires Weaviate 1.40.0+, "
+            "async replication, BACKUP_DEDUPE_ENABLED=true (or runtime config "
+            "backup_dedupe_enabled), and a Weaviate license key on every node."
+        ),
+    )
+    dedupeConvergenceTimeoutSeconds: Optional[int] = Field(
+        default=None,
+        alias="dedupe_convergence_timeout_seconds",
+        ge=1,
+        le=600,
+        strict=True,
+        description=(
+            "Seconds the coordinator waits for replica convergence proof before falling back to "
+            "archiving every replica (1-600). Only used when dedupe_replicas is True. Requires "
+            "Weaviate 1.40.0+."
+        ),
+    )
 
 
 class BackupConfigRestore(_BackupConfigBase):

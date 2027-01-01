@@ -19,7 +19,7 @@ from mock_tests.conftest import (
     MockMetadataCaptureWeaviateService,
     MockRetriesWeaviateService,
 )
-from weaviate.backup.backup import BackupStorage
+from weaviate.backup.backup import BackupConfigCreate, BackupStorage
 from weaviate.collections.classes.config_methods import _collection_config_from_json
 from weaviate.collections.classes.config import (
     BM25Config,
@@ -548,6 +548,94 @@ def test_backup_create_include_roles_users_sent(
     )
     assert bodies[0]["includeRoles"] == ["r"]
     assert bodies[0]["includeUsers"] == ["u1", "u2"]
+
+
+@pytest.mark.parametrize(
+    "config",
+    [
+        BackupConfigCreate(dedupe_replicas=True),
+        BackupConfigCreate(dedupe_replicas=False),
+        BackupConfigCreate(dedupe_convergence_timeout_seconds=30),
+    ],
+)
+def test_backup_create_dedupe_requires_1_40(
+    weaviate_no_auth_mock: HTTPServer,
+    start_grpc_server: grpc.Server,
+    config: BackupConfigCreate,
+) -> None:
+    # the mock reports 1.36, below the 1.40 minimum
+    with weaviate.connect_to_local(
+        port=MOCK_PORT, host=MOCK_IP, grpc_port=MOCK_PORT_GRPC
+    ) as client:
+        with pytest.raises(WeaviateUnsupportedFeatureError):
+            client.backup.create(backup_id="id", backend=BackupStorage.FILESYSTEM, config=config)
+
+
+def test_backup_create_dedupe_sent(httpserver: HTTPServer, start_grpc_server: grpc.Server) -> None:
+    httpserver.expect_request("/v1/.well-known/ready").respond_with_json({})
+    httpserver.expect_request("/v1/meta").respond_with_json({"version": "1.40.0"})
+    bodies: List[Dict[str, Any]] = []
+
+    def handler(request: Request) -> Response:
+        bodies.append(request.get_json())
+        return Response(json.dumps({"status": "STARTED", "path": "path", "id": "id"}))
+
+    httpserver.expect_request("/v1/backups/filesystem", method="POST").respond_with_handler(handler)
+
+    with weaviate.connect_to_local(
+        port=MOCK_PORT, host=MOCK_IP, grpc_port=MOCK_PORT_GRPC
+    ) as client:
+        client.backup.create(
+            backup_id="id",
+            backend=BackupStorage.FILESYSTEM,
+            config=BackupConfigCreate(
+                dedupe_replicas=True,
+                dedupe_convergence_timeout_seconds=45,
+            ),
+        )
+        client.collections.use("Article").backup.create(
+            backup_id="id2",
+            backend=BackupStorage.FILESYSTEM,
+            config=BackupConfigCreate(dedupe_replicas=False),
+        )
+
+    assert bodies[0]["config"] == {
+        "dedupeReplicas": True,
+        "dedupeConvergenceTimeoutSeconds": 45,
+    }
+    assert bodies[1]["config"] == {"dedupeReplicas": False}
+
+
+@pytest.mark.asyncio
+async def test_backup_create_dedupe_sent_async(
+    httpserver: HTTPServer, start_grpc_server: grpc.Server
+) -> None:
+    httpserver.expect_request("/v1/.well-known/ready").respond_with_json({})
+    httpserver.expect_request("/v1/meta").respond_with_json({"version": "1.40.0"})
+    bodies: List[Dict[str, Any]] = []
+
+    def handler(request: Request) -> Response:
+        bodies.append(request.get_json())
+        return Response(json.dumps({"status": "STARTED", "path": "path", "id": "id"}))
+
+    httpserver.expect_request("/v1/backups/filesystem", method="POST").respond_with_handler(handler)
+
+    async with weaviate.use_async_with_local(
+        port=MOCK_PORT, host=MOCK_IP, grpc_port=MOCK_PORT_GRPC
+    ) as client:
+        await client.backup.create(
+            backup_id="id",
+            backend=BackupStorage.FILESYSTEM,
+            config=BackupConfigCreate(
+                dedupe_replicas=True,
+                dedupe_convergence_timeout_seconds=30,
+            ),
+        )
+
+    assert bodies[0]["config"] == {
+        "dedupeReplicas": True,
+        "dedupeConvergenceTimeoutSeconds": 30,
+    }
 
 
 def test_grpc_retry_logic(
