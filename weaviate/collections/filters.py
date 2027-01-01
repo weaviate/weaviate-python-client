@@ -149,9 +149,8 @@ class _FilterToGRPC:
         ):
             return None
 
-        if isinstance(values[0], str):
-            value_list = values
-        elif isinstance(values[0], uuid_lib.UUID):
+        if isinstance(values[0], (str, uuid_lib.UUID)):
+            # UUID sequences may mix strings and UUID instances in either order.
             value_list = [str(uid) for uid in values]
         else:
             dates = cast(List[TIME], values)
