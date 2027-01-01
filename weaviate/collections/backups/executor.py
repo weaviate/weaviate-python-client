@@ -47,7 +47,15 @@ class _CollectionBackupExecutor(Generic[ConnectionType]):
 
         def resp(res: BackupReturn) -> BackupStatusReturn:
             return BackupStatusReturn(
-                error=res.error, status=res.status, path=res.path, id=backup_id
+                error=res.error,
+                status=res.status,
+                path=res.path,
+                id=backup_id,
+                **(
+                    {"size": res.size}
+                    if wait_for_completion and "size" in res.model_fields_set
+                    else {}
+                ),
             )
 
         return executor.execute(
