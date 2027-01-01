@@ -55,6 +55,7 @@ from weaviate.collections.classes.types import (
     WeaviateField,
     _PhoneNumber,
 )
+from weaviate.collections.grpc.shared import _is_2d_vector
 from weaviate.connect import executor
 from weaviate.connect.v4 import ConnectionAsync, ConnectionType, _ExpectedStatusCodes
 from weaviate.exceptions import WeaviateInvalidInputError
@@ -706,7 +707,12 @@ class _DataCollectionExecutor(Generic[ConnectionType, Properties]):
 
     def __parse_vector(self, obj: Dict[str, Any], vector: VECTORS) -> Dict[str, Any]:
         if isinstance(vector, dict):
-            obj["vectors"] = {key: _get_vector_v4(val) for key, val in vector.items()}
+            obj["vectors"] = {
+                key: [_get_vector_v4(row) for row in val]
+                if _is_2d_vector(val)
+                else _get_vector_v4(val)
+                for key, val in vector.items()
+            }
         else:
             obj["vector"] = _get_vector_v4(vector)
         return obj

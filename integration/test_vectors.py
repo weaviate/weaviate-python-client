@@ -2,6 +2,7 @@ import os
 import uuid
 from typing import Dict, List, Sequence, Union
 
+import numpy as np
 import pytest
 
 import weaviate.classes as wvc
@@ -791,6 +792,42 @@ def test_colbert_vectors_byov(collection_factory: CollectionFactory) -> None:
         target_vector="colbert",
     ).objects
     assert len(objs) == 1
+
+
+def test_colbert_numpy_vector_rows_single_object_writes(
+    collection_factory: CollectionFactory,
+) -> None:
+    collection = collection_factory(
+        vector_config=[
+            wvc.config.Configure.MultiVectors.self_provided(name="colbert"),
+            wvc.config.Configure.Vectors.self_provided(name="regular"),
+        ],
+    )
+
+    def vectors(values: List[List[float]]) -> dict:
+        return {
+            "regular": [0.5, 0.25],
+            "colbert": [np.asarray(row, dtype=np.float32) for row in values],
+        }
+
+    inserted = [[0.5, 0.25], [0.75, 1.0]]
+    updated = [[0.25, 0.5], [1.0, 0.75]]
+    replaced = [[0.75, 0.5], [0.25, 1.0]]
+
+    object_id = collection.data.insert(properties={}, vector=vectors(inserted))
+    obj = collection.query.fetch_object_by_id(object_id, include_vector=True)
+    assert obj is not None
+    assert obj.vector == {"regular": [0.5, 0.25], "colbert": inserted}
+
+    collection.data.update(object_id, vector=vectors(updated))
+    obj = collection.query.fetch_object_by_id(object_id, include_vector=True)
+    assert obj is not None
+    assert obj.vector == {"regular": [0.5, 0.25], "colbert": updated}
+
+    collection.data.replace(object_id, properties={}, vector=vectors(replaced))
+    obj = collection.query.fetch_object_by_id(object_id, include_vector=True)
+    assert obj is not None
+    assert obj.vector == {"regular": [0.5, 0.25], "colbert": replaced}
 
 
 def test_colbert_vectors_jinaai(collection_factory: CollectionFactory) -> None:
