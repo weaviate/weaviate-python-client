@@ -70,6 +70,47 @@ def test_vector_names_in_a_different_order(search: Search) -> None:
 
 
 @pytest.mark.parametrize("search", SEARCHES)
+@pytest.mark.parametrize(
+    "target_vector",
+    [
+        TargetVectors.average(["title", "summary"]),
+        TargetVectors.manual_weights({"title": 1.0, "summary": 2.0}),
+        TargetVectors.relative_score({"title": 1.0, "summary": 2.0}),
+    ],
+    ids=["average", "manual", "relative"],
+)
+def test_reusing_target_vector_after_named_vector_search(
+    search: Search, target_vector: TargetVectorJoinType
+) -> None:
+    # A request with named vectors must follow their order only for that request.
+    ordered = search({"summary": [0.0, 1.0], "title": [1.0, 0.0]}, target_vector)
+    assert list(ordered.target_vectors) == ["summary", "title"]
+
+    reused = search([1.0, 0.0], target_vector)
+    assert list(reused.target_vectors) == ["title", "summary"]
+    if reused.weights_for_targets:
+        assert [(w.target, w.weight) for w in reused.weights_for_targets] == [
+            ("title", 1.0),
+            ("summary", 2.0),
+        ]
+
+
+@pytest.mark.parametrize("search", SEARCHES)
+def test_manual_weights_remain_shared_with_the_caller(search: Search) -> None:
+    join = TargetVectors.manual_weights({"title": 1.0, "summary": 2.0})
+    weights = join.weights
+    assert weights is not None
+    search({"summary": [0.0, 1.0], "title": [1.0, 0.0]}, join)
+
+    weights["title"] = 3.0
+    reused = search([1.0, 0.0], join)
+    assert {w.target: w.weight for w in reused.weights_for_targets} == {
+        "title": 3.0,
+        "summary": 2.0,
+    }
+
+
+@pytest.mark.parametrize("search", SEARCHES)
 def test_repeated_target_vector_names_with_multiple_weights(search: Search) -> None:
     targets = search(
         {"title": NearVector.list_of_vectors([1.0, 0.0], [0.0, 1.0])},

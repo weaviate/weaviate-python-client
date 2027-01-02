@@ -1,6 +1,6 @@
 import struct
 import uuid as uuid_lib
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import (
     Any,
     Dict,
@@ -116,7 +116,7 @@ class _BaseGRPC:
     ) -> Tuple[Optional[base_search_pb2.Targets], Optional[List[str]]]:
         # reorder input for targets so they match the vectors
         if isinstance(target_vector, _MultiTargetVectorJoin):
-            target_vector.target_vectors = target_vectors_tmp
+            target_vector = replace(target_vector, target_vectors=target_vectors_tmp)
             if target_vector.weights is not None:
                 target_vector.weights = {
                     target: target_vector.weights[target] for target in target_vectors_tmp
