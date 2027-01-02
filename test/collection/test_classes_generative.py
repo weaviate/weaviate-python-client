@@ -566,3 +566,16 @@ def test_generative_provider_to_grpc(
     actual: generative_pb2.GenerativeProvider, expected: generative_pb2.GenerativeProvider
 ) -> None:
     assert expected == actual
+
+
+@pytest.mark.parametrize("value", [None, False, True])
+def test_contextualai_avoid_commentary_presence(value: Union[bool, None]) -> None:
+    provider = GenerativeConfig.contextualai(avoid_commentary=value)._to_grpc(
+        _GenerativeConfigRuntimeOptions()
+    )
+    contextualai = generative_pb2.GenerativeContextualAI.FromString(
+        provider.contextualai.SerializeToString()
+    )
+    assert contextualai.HasField("avoid_commentary") == (value is not None)
+    if value is not None:
+        assert contextualai.avoid_commentary is value
