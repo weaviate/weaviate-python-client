@@ -1,5 +1,7 @@
 import uuid
+from typing import Any
 
+import numpy as np
 import pytest
 
 from weaviate.collections.batch.base import _RateLimitedBatching
@@ -13,7 +15,9 @@ from weaviate.collections.classes.batch import (
     ErrorObject,
     ErrorReference,
 )
+from weaviate.collections.grpc.shared import _Pack
 from weaviate.exceptions import WeaviateInsertInvalidPropertyError
+from weaviate.proto.v1 import base_pb2
 
 
 def _error_object(index: int) -> ErrorObject:
@@ -141,3 +145,26 @@ def test_validate_props_raises_for_top_level_vector() -> None:
 def test_validate_props_raises_for_nested_vector() -> None:
     with pytest.raises(WeaviateInsertInvalidPropertyError):
         _validate_props({"vector": [0.1, 0.2]}, nested=True)
+
+
+@pytest.mark.parametrize(
+    "multi_vector",
+    [
+        [[0.5, 0.25, 0.75]],
+        np.array([[0.5, 0.25, 0.75]], dtype=np.float32),
+        np.array([[0.5, 0.25, 0.75], [1.0, 0.0, 0.5]], dtype=np.float32),
+    ],
+    ids=["list-one-row", "numpy-one-row", "numpy-two-rows"],
+)
+def test_named_multi_vector_keeps_two_dimensions(multi_vector: Any) -> None:
+    obj = BatchObject(collection="Test", vector={"colbert": multi_vector}, index=0)
+    packing = _Pack.parse_single_or_multi_vec(obj.vector["colbert"])
+    assert packing.type_ == base_pb2.Vectors.VECTOR_TYPE_MULTI_FP32
+    assert obj.vector["colbert"] == np.asarray(multi_vector, dtype=np.float32).tolist()
+
+
+def test_named_single_vector_from_numpy_is_unchanged() -> None:
+    obj = BatchObject(
+        collection="Test", vector={"regular": np.array([0.5, 0.25], dtype=np.float32)}, index=0
+    )
+    assert obj.vector == {"regular": [0.5, 0.25]}
