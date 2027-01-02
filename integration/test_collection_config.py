@@ -2051,6 +2051,7 @@ def test_object_ttl_creation(collection_factory: CollectionFactory) -> None:
     assert config.object_ttl_config is not None
     assert config.object_ttl_config.delete_on == "creationTime"
     assert config.object_ttl_config.time_to_live == datetime.timedelta(days=30)
+    assert '"time_to_live": 2592000' in str(collection)
 
 
 def test_object_ttl_update_time(collection_factory: CollectionFactory) -> None:

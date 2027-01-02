@@ -1,11 +1,21 @@
+import json
+from dataclasses import asdict
 from typing import Generic, Optional
 
-from weaviate.collections.classes.config import ConsistencyLevel
+from weaviate.collections.classes.config import CollectionConfig, ConsistencyLevel
 from weaviate.connect.v4 import ConnectionType
 from weaviate.util import _capitalize_first_letter
 
 
 class _CollectionBase(Generic[ConnectionType]):
+    @staticmethod
+    def _format_collection(config: CollectionConfig) -> str:
+        data = asdict(config)
+        ttl = config.object_ttl_config
+        if ttl is not None and ttl.time_to_live is not None:
+            data["object_ttl_config"]["time_to_live"] = int(ttl.time_to_live.total_seconds())
+        return f"<weaviate.Collection config={json.dumps(data, indent=2)}>"
+
     def __init__(
         self,
         connection: ConnectionType,
