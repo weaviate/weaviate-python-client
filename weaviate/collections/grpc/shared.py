@@ -1,5 +1,6 @@
 import struct
 import uuid as uuid_lib
+from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import (
     Any,
@@ -127,7 +128,7 @@ class _BaseGRPC:
 
     @staticmethod
     def __check_vector_keys(
-        vector: Dict[str, Any], targets: base_search_pb2.Targets, argument_name: str
+        vector: Mapping[str, Any], targets: base_search_pb2.Targets, argument_name: str
     ) -> None:
         target_names = set(targets.target_vectors)
         if target_names != vector.keys():
@@ -235,7 +236,7 @@ class _BaseGRPC:
             )
             target_vectors.append(key)
 
-        if isinstance(vector, dict):
+        if isinstance(vector, Mapping):
             if len(vector) == 0 or targets is None:
                 raise invalid_nv_exception
             self.__check_vector_keys(vector, targets, argument_name)
@@ -311,7 +312,7 @@ class _BaseGRPC:
                     _ValidateArgument(
                         [
                             List,
-                            Dict,
+                            Mapping,
                             _ExtraTypes.PANDAS,
                             _ExtraTypes.POLARS,
                             _ExtraTypes.NUMPY,
@@ -565,7 +566,7 @@ class _BaseGRPC:
                     _ValidateArgument(
                         [
                             List,
-                            Dict,
+                            Mapping,
                             _ExtraTypes.PANDAS,
                             _ExtraTypes.POLARS,
                             _ExtraTypes.NUMPY,
