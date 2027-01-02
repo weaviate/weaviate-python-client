@@ -31,6 +31,7 @@ from weaviate.collections.classes.grpc import (
     Move,
     NearMediaType,
     QueryReference,
+    Rerank,
     Sort,
     _Sorting,
 )
@@ -574,6 +575,26 @@ def test_bm25_group_by(collection_factory: CollectionFactory) -> None:
     ).objects
     assert len(objs) == 1
     assert objs[0].belongs_to_group == "test"
+
+
+def test_group_by_rerank_score(collection_factory: CollectionFactory) -> None:
+    collection = collection_factory(
+        properties=[Property(name="Name", data_type=DataType.TEXT)],
+        vector_config=Configure.Vectors.self_provided(),
+        reranker_config=Configure.Reranker.custom("reranker-dummy"),
+    )
+    collection.data.insert_many([{"Name": "test"}, {"Name": "another"}, {"Name": "test"}])
+    group_by = GroupBy(prop="name", objects_per_group=1, number_of_groups=2)
+
+    groups = collection.query.bm25(query="test", group_by=group_by).groups
+    assert len(groups) == 1
+    assert groups["test"].rerank_score is None
+
+    groups = collection.query.bm25(
+        query="test", group_by=group_by, rerank=Rerank(prop="name", query="test")
+    ).groups
+    assert len(groups) == 1
+    assert groups["test"].rerank_score is not None
 
 
 @pytest.mark.parametrize("limit", [1, 2])
