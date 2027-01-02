@@ -1,5 +1,3 @@
-import json
-from dataclasses import asdict
 from typing import Generic, List, Literal, Optional, Type, Union, overload
 
 from weaviate.cluster import _ClusterAsync
@@ -175,9 +173,7 @@ class CollectionAsync(Generic[Properties, References], _CollectionBase[Connectio
 
     async def to_string(self) -> str:
         """Return a string representation of the collection object."""
-        config = await self.config.get()
-        json_ = json.dumps(asdict(config), indent=2)
-        return f"<weaviate.Collection config={json_}>"
+        return self._format_collection(await self.config.get())
 
     async def exists(self) -> bool:
         """Check if the collection exists in Weaviate."""

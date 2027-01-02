@@ -1,5 +1,3 @@
-import json
-from dataclasses import asdict
 from typing import Generic, List, Literal, Optional, Type, Union, overload
 
 from weaviate.cluster import _Cluster
@@ -150,9 +148,7 @@ class Collection(Generic[Properties, References], _CollectionBase[ConnectionSync
         return total
 
     def __str__(self) -> str:
-        config = self.config.get()
-        json_ = json.dumps(asdict(config), indent=2)
-        return f"<weaviate.Collection config={json_}>"
+        return self._format_collection(self.config.get())
 
     def with_tenant(self, tenant: Union[str, Tenant]) -> "Collection[Properties, References]":
         """Use this method to return a collection object specific to a single tenant.
