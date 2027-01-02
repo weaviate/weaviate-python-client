@@ -1,3 +1,4 @@
+from types import MappingProxyType
 from typing import Callable
 
 import pytest
@@ -6,7 +7,7 @@ from weaviate.classes.query import HybridVector, NearVector, TargetVectors
 from weaviate.collections.classes.grpc import NearVectorInputType, TargetVectorJoinType
 from weaviate.collections.grpc.query import _QueryGRPC
 from weaviate.exceptions import WeaviateInvalidInputError
-from weaviate.proto.v1 import base_search_pb2
+from weaviate.proto.v1 import base_search_pb2, search_get_pb2
 from weaviate.util import _ServerVersion
 
 
@@ -80,3 +81,20 @@ def test_repeated_target_vector_names_with_multiple_weights(search: Search) -> N
         ("title", 1.0),
         ("title", 2.0),
     ]
+
+
+@pytest.mark.parametrize("search_type", ["near_vector", "hybrid", "hybrid_near_vector"])
+def test_read_only_mapping_for_named_vectors(search_type: str) -> None:
+    vectors = {"summary": [0.0, 1.0], "title": [1.0, 0.0]}
+
+    def request(vector: NearVectorInputType) -> search_get_pb2.SearchRequest:
+        target = TargetVectors.manual_weights({"title": 1.0, "summary": 2.0})
+        if search_type == "near_vector":
+            return _query().near_vector(near_vector=vector, target_vector=target)
+        if search_type == "hybrid_near_vector":
+            return _query().hybrid(
+                query="example", vector=HybridVector.near_vector(vector), target_vector=target
+            )
+        return _query().hybrid(query="example", vector=vector, target_vector=target)
+
+    assert request(MappingProxyType(vectors)) == request(vectors)

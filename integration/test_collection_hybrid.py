@@ -1,4 +1,5 @@
 import uuid
+from types import MappingProxyType
 from typing import Any, List, Optional, Union
 
 import numpy as np
@@ -329,6 +330,7 @@ def test_hybrid_near_text_search_named_vectors(collection_factory: CollectionFac
         {"first": [1, 0], "second": np.array([1, 0, 0])},
         {"first": [1, 0], "second": pl.Series([1, 0, 0])},
         {"first": [1, 0], "second": pd.Series([1, 0, 0])},
+        MappingProxyType({"first": [1, 0], "second": [1, 0, 0]}),
     ],
 )
 def test_vector_per_target(
