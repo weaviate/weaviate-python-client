@@ -113,14 +113,13 @@ class _BaseGRPC:
         target_vector: Optional[TargetVectorJoinType],
         target_vectors_tmp: List[str],
     ) -> Tuple[Optional[base_search_pb2.Targets], Optional[List[str]]]:
-        # Match this request's vector order without changing a join reused by other searches.
+        # reorder input for targets so they match the vectors
         if isinstance(target_vector, _MultiTargetVectorJoin):
-            weights = target_vector.weights
-            if weights is not None:
-                weights = {target: weights[target] for target in target_vectors_tmp}
-            target_vector = replace(
-                target_vector, target_vectors=target_vectors_tmp, weights=weights
-            )
+            target_vector = replace(target_vector, target_vectors=target_vectors_tmp)
+            if target_vector.weights is not None:
+                target_vector.weights = {
+                    target: target_vector.weights[target] for target in target_vectors_tmp
+                }
         else:
             target_vector = target_vectors_tmp
         return self.__target_vector_to_grpc(target_vector)
