@@ -707,12 +707,18 @@ class _DataCollectionExecutor(Generic[ConnectionType, Properties]):
 
     def __parse_vector(self, obj: Dict[str, Any], vector: VECTORS) -> Dict[str, Any]:
         if isinstance(vector, dict):
-            obj["vectors"] = {
-                key: [_get_vector_v4(row) for row in val]
-                if _is_2d_vector(val)
-                else _get_vector_v4(val)
-                for key, val in vector.items()
-            }
+            vectors: Dict[str, Any] = {}
+            for key, val in vector.items():
+                # A pandas Series uses labels for indexing. Convert it before shape
+                # detection without flattening NumPy/tensor multi-vector inputs.
+                if hasattr(val, "iloc") and hasattr(val, "to_list"):
+                    val = list(val)
+                vectors[key] = (
+                    [_get_vector_v4(row) for row in val]
+                    if _is_2d_vector(val)
+                    else _get_vector_v4(val)
+                )
+            obj["vectors"] = vectors
         else:
             obj["vector"] = _get_vector_v4(vector)
         return obj
