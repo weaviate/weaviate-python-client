@@ -583,17 +583,19 @@ class _GenerativeContextualAI(_GenerativeConfigRuntime):
 
     def _to_grpc(self, opts: _GenerativeConfigRuntimeOptions) -> generative_pb2.GenerativeProvider:
         self._validate_multi_modal(opts)
+        contextualai = generative_pb2.GenerativeContextualAI(
+            model=self.model,
+            temperature=self.temperature,
+            top_p=self.top_p,
+            max_new_tokens=self.max_new_tokens,
+            system_prompt=self.system_prompt,
+            knowledge=_to_text_array(self.knowledge),
+        )
+        if self.avoid_commentary is not None:
+            contextualai.avoid_commentary = self.avoid_commentary
         return generative_pb2.GenerativeProvider(
             return_metadata=opts.return_metadata,
-            contextualai=generative_pb2.GenerativeContextualAI(
-                model=self.model,
-                temperature=self.temperature,
-                top_p=self.top_p,
-                max_new_tokens=self.max_new_tokens,
-                system_prompt=self.system_prompt,
-                avoid_commentary=self.avoid_commentary or False,
-                knowledge=_to_text_array(self.knowledge),
-            ),
+            contextualai=contextualai,
         )
 
 
