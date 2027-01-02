@@ -13,6 +13,19 @@ from weaviate.warnings import _Warnings
 MAX_STORED_RESULTS = 100000
 
 
+def _get_named_vector(vector: Any) -> Any:
+    """Convert one named vector to lists, keeping 2-D arrays two-dimensional.
+
+    `_get_vector_v4` squeezes arrays, so a NumPy or torch multi-vector with a single row,
+    shape `(1, dim)`, would become a flat list and be sent as a single vector. The same
+    data given as a nested list is sent as a multi-vector, so 2-D arrays are converted
+    with `tolist()` instead to keep both inputs consistent.
+    """
+    if getattr(vector, "ndim", None) == 2 and hasattr(vector, "tolist"):
+        return vector.tolist()
+    return _get_vector_v4(vector)
+
+
 @dataclass
 class _BatchObject:
     collection: str
@@ -56,7 +69,7 @@ class BatchObject(BaseModel):
         if v is not None:
             if isinstance(v, dict):  # named vector
                 for key, val in v.items():
-                    v[key] = _get_vector_v4(val)
+                    v[key] = _get_named_vector(val)
                 data["vector"] = v
             else:
                 data["vector"] = _get_vector_v4(v)
