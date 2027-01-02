@@ -1,9 +1,12 @@
 import datetime
 import json
 import struct
+import uuid
 from typing import Any, Dict, List, Literal
 
 import grpc
+import numpy as np
+import pandas as pd
 import pytest
 from pytest_httpserver import HTTPServer
 from werkzeug import Request, Response
@@ -50,6 +53,95 @@ from weaviate.proto.v1 import base_pb2, search_get_pb2, weaviate_pb2_grpc
 
 ACCESS_TOKEN = "HELLO!IamAnAccessToken"
 REFRESH_TOKEN = "UseMeToRefreshYourAccessToken"
+
+
+@pytest.mark.parametrize("operation", ["insert", "update", "replace"])
+@pytest.mark.parametrize(
+    "multi_vector",
+    [
+        [[0.5, 0.25], [0.75, 1.0]],
+        [
+            np.array([0.5, 0.25], dtype=np.float32),
+            np.array([0.75, 1.0], dtype=np.float32),
+        ],
+        np.array([[0.5, 0.25], [0.75, 1.0]], dtype=np.float32),
+    ],
+    ids=["lists", "numpy-rows", "numpy-matrix"],
+)
+def test_named_multi_vector_write(
+    weaviate_no_auth_mock: HTTPServer,
+    weaviate_client: weaviate.WeaviateClient,
+    operation: str,
+    multi_vector: Any,
+) -> None:
+    collection = weaviate_client.collections.use("Test")
+    object_id = uuid.uuid4()
+    methods = {"insert": "POST", "update": "PATCH", "replace": "PUT"}
+    path = "/v1/objects" if operation == "insert" else f"/v1/objects/Test/{object_id}"
+    weaviate_no_auth_mock.expect_request(
+        path,
+        method=methods[operation],
+        json={
+            "class": "Test",
+            **({"id": str(object_id)} if operation != "update" else {}),
+            "properties": {},
+            "vectors": {"regular": [0.5, 0.25], "colbert": [[0.5, 0.25], [0.75, 1.0]]},
+        },
+    ).respond_with_json({})
+    getattr(collection.data, operation)(
+        uuid=object_id,
+        properties={},
+        vector={"regular": [0.5, 0.25], "colbert": multi_vector},
+    )
+    weaviate_no_auth_mock.check_assertions()
+
+
+@pytest.mark.parametrize("operation", ["insert", "update", "replace"])
+@pytest.mark.parametrize("asynchronous", [False, True], ids=["sync", "async"])
+@pytest.mark.parametrize("series_rows", [False, True], ids=["numpy-rows", "indexed-single-row"])
+@pytest.mark.asyncio
+async def test_named_pandas_vector_write(
+    weaviate_no_auth_mock: HTTPServer,
+    start_grpc_server: grpc.Server,
+    operation: str,
+    asynchronous: bool,
+    series_rows: bool,
+) -> None:
+    object_id = uuid.uuid4()
+    methods = {"insert": "POST", "update": "PATCH", "replace": "PUT"}
+    path = "/v1/objects" if operation == "insert" else f"/v1/objects/Test/{object_id}"
+    rows = [[0.5, 0.25]] if series_rows else [[0.5, 0.25], [0.75, 1.0]]
+    weaviate_no_auth_mock.expect_request(
+        path,
+        method=methods[operation],
+        json={
+            "class": "Test",
+            **({"id": str(object_id)} if operation != "update" else {}),
+            "properties": {},
+            "vectors": {"regular": [1.0, 2.0], "colbert": rows},
+        },
+    ).respond_with_json({})
+    vectors: Any = {
+        "regular": pd.Series([1.0, 2.0], index=[7, 3]),
+        "colbert": pd.Series([np.array(rows[0])], index=[9])
+        if series_rows
+        else [np.array(row) for row in rows],
+    }
+    if asynchronous:
+        async with weaviate.use_async_with_local(
+            port=MOCK_PORT, host=MOCK_IP, grpc_port=MOCK_PORT_GRPC
+        ) as client:
+            await getattr(client.collections.use("Test").data, operation)(
+                uuid=object_id, properties={}, vector=vectors
+            )
+    else:
+        with weaviate.connect_to_local(
+            port=MOCK_PORT, host=MOCK_IP, grpc_port=MOCK_PORT_GRPC
+        ) as sync_client:
+            getattr(sync_client.collections.use("Test").data, operation)(
+                uuid=object_id, properties={}, vector=vectors
+            )
+    weaviate_no_auth_mock.check_assertions()
 
 
 def test_insufficient_permissions(
